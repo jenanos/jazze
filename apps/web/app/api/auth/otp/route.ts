@@ -62,7 +62,7 @@ export async function POST(request: NextRequest) {
   const authSecret =
     process.env.AUTH_SECRET ??
     (process.env.NODE_ENV === "development"
-      ? "music-theory-tool-dev-auth-secret"
+      ? "jazze-dev-auth-secret"
       : undefined);
 
   if (!authSecret) {

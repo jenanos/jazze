@@ -24,7 +24,7 @@ export function Navigation() {
         <div className="mx-auto flex w-full max-w-[1920px] items-center justify-between px-4 py-2 md:px-6 md:py-3">
           <span className="flex items-center gap-2 font-semibold text-foreground text-sm md:text-base">
             <Logo size={28} />
-            Blekke
+            Jazze
           </span>
           <div className="h-4 w-16 animate-pulse rounded bg-muted" />
         </div>
@@ -52,7 +52,7 @@ export function Navigation() {
           className="flex items-center gap-2 font-semibold text-foreground text-sm md:text-base truncate min-w-0"
         >
           <Logo size={28} className="shrink-0" />
-          Blekke
+          Jazze
         </Link>
 
         {/* Desktop nav */}

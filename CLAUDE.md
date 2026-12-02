@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-A music theory web app for guitarists — explore diatonic chords, voicings, scales, and chord substitutions. Norwegian-language UI. Built as a **pnpm + Turborepo monorepo** with Next.js 16, React 19, TypeScript, Tailwind CSS v4, and PostgreSQL via Prisma.
+**Jazze** — a music theory web app for guitarists — explore diatonic chords, voicings, scales, and chord substitutions. Norwegian-language UI. Built as a **pnpm + Turborepo monorepo** with Next.js 16, React 19, TypeScript, Tailwind CSS v4, and PostgreSQL via Prisma.
 
 ## Commands
 
