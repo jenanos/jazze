@@ -1,13 +1,13 @@
-name: music-theory-dev
+name: jazze-dev
 
 volumes:
   postgres-dev-data:
-    name: music-theory-postgres-dev-data
+    name: jazze-postgres-dev-data
 
 services:
   postgres:
     image: postgres:16-alpine
-    container_name: music-theory-postgres-dev
+    container_name: jazze-postgres-dev
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${DEV_POSTGRES_DB}

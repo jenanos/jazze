@@ -51,7 +51,7 @@ jobs:
         id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ${{ env.REGISTRY }}/${{ steps.owner.outputs.lowercase }}/music-theory-tool
+          images: ${{ env.REGISTRY }}/${{ steps.owner.outputs.lowercase }}/jazze
           tags: |
             type=ref,event=branch
             type=sha,prefix=

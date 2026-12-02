@@ -23,7 +23,7 @@ is installed locally — run it as `nobody` on port 5434 (matches DATABASE_URL i
 mkdir -p /tmp/pgqa && chown nobody /tmp/pgqa
 su -s /bin/bash nobody -c "/usr/lib/postgresql/16/bin/initdb -D /tmp/pgqa/data -U postgres --auth=trust -E UTF8 > /tmp/pgqa/initdb.log 2>&1 && /usr/lib/postgresql/16/bin/pg_ctl -D /tmp/pgqa/data -o '-p 5434 -k /tmp/pgqa' -l /tmp/pgqa/pg.log start"
 psql -h localhost -p 5434 -U postgres -c "ALTER USER postgres PASSWORD 'postgres'; " 
-psql -h localhost -p 5434 -U postgres -c "CREATE DATABASE music_theory_dev;"
+psql -h localhost -p 5434 -U postgres -c "CREATE DATABASE jazze_dev;"
 cp -n .env.example .env; cp -n apps/web/.env.local.example apps/web/.env.local
 pnpm db:migrate:dev
 ```
@@ -34,7 +34,7 @@ Auth.js uses database sessions (Prisma adapter). Insert a user + session row and
 set the session cookie directly:
 
 ```bash
-psql -h localhost -p 5434 -U postgres -d music_theory_dev -c \
+psql -h localhost -p 5434 -U postgres -d jazze_dev -c \
   "INSERT INTO users (id, email, role, updated_at) VALUES ('qa-user-1', 'qa@example.com', 'admin', NOW());
    INSERT INTO sessions (id, session_token, user_id, expires) VALUES ('qa-sess-1', 'qa-session-token-123', 'qa-user-1', NOW() + interval '7 days');"
 ```

@@ -11,7 +11,7 @@ import {
 } from "./email-auth";
 
 const isDevelopment = process.env.NODE_ENV === "development";
-const devAuthSecret = "music-theory-tool-dev-auth-secret";
+const devAuthSecret = "jazze-dev-auth-secret";
 const devAuthUrl = "http://localhost:3001";
 const authSecret =
   process.env.AUTH_SECRET ?? (isDevelopment ? devAuthSecret : undefined);
@@ -113,7 +113,7 @@ const config = {
   providers: [
     ResendProvider({
       apiKey: process.env.RESEND_API_KEY,
-      from: process.env.EMAIL_FROM ?? "Music Theory Tool <noreply@resend.dev>",
+      from: process.env.EMAIL_FROM ?? "Jazze <noreply@resend.dev>",
       maxAge: EMAIL_SIGN_IN_MAX_AGE_SECONDS,
       generateVerificationToken: generateEmailOtpToken,
       async sendVerificationRequest({ identifier, url, token, provider }) {

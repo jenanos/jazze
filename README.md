@@ -1,4 +1,4 @@
-# Blekke (MVP)
+# Jazze (MVP)
 
 Dette turborepoet inneholder en enkel MVP som hjelper gitarister å utforske
 akkorder i en toneart/modus, se trinn-oversikt, og klikke seg inn på grep,
@@ -24,7 +24,7 @@ Fyll inn **`apps/web/.env.local`** før du starter:
   sin gratis-plan kan du bare sende til e-posten du registrerte
   kontoen med, og avsender må være `onboarding@resend.dev` med mindre
   du har verifisert eget domene.
-- `EMAIL_FROM` — default `Music Theory Tool <onboarding@resend.dev>`
+- `EMAIL_FROM` — default `Jazze <onboarding@resend.dev>`
   funker på gratis-planen.
 
 Start så Postgres og appen:
