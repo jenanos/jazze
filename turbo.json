@@ -3,13 +3,21 @@
   "ui": "tui",
   "globalEnv": [
     "NODE_ENV",
+    "NEXT_RUNTIME",
     "DATABASE_URL",
     "AUTH_SECRET",
     "AUTH_URL",
     "ADMIN_EMAIL",
     "DEV_ADMIN_EMAIL",
     "RESEND_API_KEY",
-    "EMAIL_FROM"
+    "EMAIL_FROM",
+    "JAZZE_MCP_ENABLED",
+    "JAZZE_MCP_OAUTH_SIGNING_SECRET",
+    "JAZZE_MCP_ISSUER",
+    "JAZZE_MCP_ACCESS_TOKEN_TTL_SECONDS",
+    "JAZZE_MCP_REFRESH_TOKEN_TTL_SECONDS",
+    "JAZZE_MCP_CLOCK_SKEW_SECONDS",
+    "JAZZE_MCP_WRITE_DOMAINS"
   ],
   "tasks": {
     "build": {

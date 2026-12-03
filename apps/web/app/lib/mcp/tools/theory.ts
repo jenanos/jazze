@@ -1,0 +1,471 @@
+import {
+  buildDiatonicChords,
+  CHORD_PROGRESSIONS,
+  getAllTags,
+  getChordDegree,
+  getScale,
+  parseKey,
+  parseNoteName,
+  prefersFlatsForKey,
+  SCALES,
+  suggestSubstitutions,
+  transposeChordLine,
+  transposeProgression,
+  type ChordRichnessProfile,
+  type ModeId,
+} from "@repo/theory";
+import { getVoicingsForChord } from "@repo/voicings";
+import { z } from "zod";
+
+import { ApplicationError } from "../../application/errors";
+import {
+  buildPageInfo,
+  pageInfoSchema,
+  paginationInputSchema,
+  resolvePageRequest,
+} from "../pagination";
+import { toolSuccess } from "../result";
+import { defineTool, READ_ONLY_ANNOTATIONS } from "./define";
+import { filterTextSchema } from "./shared";
+
+/**
+ * Music theory from the same engine the app's pages use. These tools read no
+ * user data, so like get-server-info they need only a valid token.
+ */
+
+/** Written out literally; `shared.test.ts` compares them with `@repo/theory`. */
+export const TONICS = [
+  "C",
+  "C#",
+  "Db",
+  "D",
+  "Eb",
+  "E",
+  "F",
+  "F#",
+  "G",
+  "Ab",
+  "A",
+  "Bb",
+  "B",
+] as const;
+
+export const HARMONY_MODES = [
+  "ionian",
+  "dorian",
+  "phrygian",
+  "lydian",
+  "mixolydian",
+  "aeolian",
+  "locrian",
+  "harmonic_minor",
+] as const;
+
+export const SCALE_IDS = [
+  "ionian",
+  "dorian",
+  "phrygian",
+  "lydian",
+  "mixolydian",
+  "aeolian",
+  "locrian",
+  "harmonic_minor",
+  "melodic_minor",
+  "major_pentatonic",
+  "minor_pentatonic",
+  "blues",
+  "whole_tone",
+  "diminished_hw",
+  "diminished_wh",
+  "altered",
+  "lydian_dominant",
+] as const;
+
+const tonicSchema = z.enum(TONICS);
+const modeSchema = z
+  .enum(HARMONY_MODES)
+  .describe(
+    "Church mode or harmonic minor. Major is ionian, natural minor aeolian.",
+  );
+const keySchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(40)
+  .describe(
+    "Key as «<tonic> <mode>», e.g. «F aeolian», «Bb ionian», «Am» or «D dorian».",
+  );
+
+const READ = READ_ONLY_ANNOTATIONS;
+
+function parseKeyOrThrow(key: string) {
+  const parsed = parseKey(key);
+  if (!parsed) {
+    throw new ApplicationError(
+      "VALIDATION_ERROR",
+      "Ugyldig toneart. Bruk f.eks. «C ionian» eller «F# aeolian».",
+    );
+  }
+  return parsed;
+}
+
+const diatonicChordSchema = z.object({
+  degree: z.number().int(),
+  roman: z.string(),
+  symbol: z.string(),
+  quality: z.string(),
+  function: z.string().describe("tonic, predominant, dominant or variable."),
+  toneNames: z.array(z.string()),
+  intervalNames: z.array(z.string()),
+});
+
+const getDiatonicChordsTool = defineTool({
+  name: "get-diatonic-chords",
+  scope: null,
+  title: "Get diatonic chords",
+  description:
+    "Returns the seven diatonic chords of a key with roman numeral, symbol, quality, harmonic function and chord tones, as on the app's chord page.",
+  inputSchema: {
+    tonic: tonicSchema,
+    mode: modeSchema,
+    sevenths: z
+      .boolean()
+      .optional()
+      .describe("Seventh chords instead of triads."),
+  },
+  outputSchema: { chords: z.array(diatonicChordSchema) },
+  annotations: READ,
+  handler: async ({ tonic, mode, sevenths }) => {
+    const chords = buildDiatonicChords(tonic, mode, sevenths ?? false).map(
+      (chord) => ({
+        degree: chord.degree,
+        roman: chord.roman,
+        symbol: chord.symbol,
+        quality: chord.quality,
+        function: chord.function,
+        toneNames: chord.toneNames,
+        intervalNames: chord.intervalNames,
+      }),
+    );
+    return toolSuccess(
+      { chords },
+      chords.map((chord) => `${chord.roman} ${chord.symbol}`).join(", "),
+    );
+  },
+});
+
+const getScaleTool = defineTool({
+  name: "get-scale",
+  scope: null,
+  title: "Get scale",
+  description:
+    "Returns the notes of a scale or mode on a tonic, with degree labels, what it is used over and which degrees to avoid.",
+  inputSchema: { tonic: tonicSchema, scale: z.enum(SCALE_IDS) },
+  outputSchema: {
+    name: z.string(),
+    family: z.string(),
+    notes: z.array(z.string()),
+    intervals: z.array(z.number().int()).describe("Semitones above the tonic."),
+    degreeLabels: z.array(z.string()),
+    useOver: z.array(z.string()),
+    avoidDegrees: z.array(z.number().int()),
+    notesAboutUse: z.string(),
+  },
+  annotations: READ,
+  handler: async ({ tonic, scale }) => {
+    const definition = SCALES.find((entry) => entry.id === scale);
+    if (!definition) {
+      throw new ApplicationError("NOT_FOUND", "Ukjent skala.");
+    }
+    const { noteNames } = getScale(tonic, scale as ModeId);
+    return toolSuccess(
+      {
+        name: definition.name,
+        family: definition.family,
+        notes: noteNames,
+        intervals: definition.intervals,
+        degreeLabels: definition.degree_labels,
+        useOver: definition.use_over,
+        avoidDegrees: definition.avoid_degrees,
+        notesAboutUse: definition.notes_about_use,
+      },
+      `${tonic} ${definition.name}: ${noteNames.join(" ")}`,
+    );
+  },
+});
+
+function isTimeSignature(token: string) {
+  return /^\d+\/\d+$/.test(token);
+}
+
+const analyzeChordsTool = defineTool({
+  name: "analyze-chords",
+  scope: null,
+  title: "Analyze chords",
+  description:
+    "Turns chord lines into roman numeral degree lines in a key, the same analysis the chart editor uses. Use it to fill a section's degreeLines. Time signatures are skipped, % repeats the previous chord, and a chord that cannot be analysed gives «?».",
+  inputSchema: {
+    key: keySchema,
+    chordLines: z.array(z.string().max(1000)).min(1).max(64),
+  },
+  outputSchema: {
+    degreeLines: z.array(z.string()),
+    unanalyzedChords: z
+      .array(z.string())
+      .describe(
+        "Chords that gave «?». Fill those degrees in yourself, or leave the «?».",
+      ),
+  },
+  annotations: READ,
+  handler: async ({ key, chordLines }) => {
+    const parsed = parseKeyOrThrow(key);
+    const keyString = `${parsed.tonic} ${parsed.mode}`;
+    const unanalyzed = new Set<string>();
+    let previous: string | undefined;
+
+    const degreeLines = chordLines.map((line) =>
+      line
+        .split(/[\s|-]+/)
+        .filter(Boolean)
+        .filter((token) => !isTimeSignature(token))
+        .map((token) => {
+          const chord = token === "%" ? previous : token;
+          previous = chord;
+          const degree = chord ? getChordDegree(chord, keyString) : null;
+          if (!degree) unanalyzed.add(token);
+          return degree ?? "?";
+        })
+        .join(" - "),
+    );
+
+    return toolSuccess(
+      { degreeLines, unanalyzedChords: [...unanalyzed] },
+      degreeLines.join("\n"),
+    );
+  },
+});
+
+const transposeChordsTool = defineTool({
+  name: "transpose-chords",
+  scope: null,
+  title: "Transpose chords",
+  description:
+    "Transposes chord lines from one key to another, keeping separators and time signatures. Degree lines stay the same, since they are relative to the key.",
+  inputSchema: {
+    fromKey: keySchema,
+    toKey: keySchema,
+    chordLines: z.array(z.string().max(1000)).min(1).max(64),
+  },
+  outputSchema: {
+    toKey: z.string(),
+    semitones: z.number().int(),
+    chordLines: z.array(z.string()),
+  },
+  annotations: READ,
+  handler: async ({ fromKey, toKey, chordLines }) => {
+    const from = parseKeyOrThrow(fromKey);
+    const to = parseKeyOrThrow(toKey);
+    const semitones =
+      (parseNoteName(to.tonic) - parseNoteName(from.tonic) + 12) % 12;
+    const useFlats = prefersFlatsForKey(to.tonic, to.mode);
+    const transposed = chordLines.map((line) =>
+      transposeChordLine(line, semitones, useFlats),
+    );
+    return toolSuccess(
+      { toKey: `${to.tonic} ${to.mode}`, semitones, chordLines: transposed },
+      transposed.join("\n"),
+    );
+  },
+});
+
+const findProgressionsTool = defineTool({
+  name: "find-progressions",
+  scope: null,
+  title: "Find progressions",
+  description:
+    "Searches Jazze's curated chord progressions (modal, blues, jazz, pop), most common first. With tonic, each progression is also spelled out as chords in that key.",
+  inputSchema: {
+    mode: modeSchema.optional(),
+    tag: filterTextSchema
+      .optional()
+      .describe("One of availableTags, e.g. jazz or blues."),
+    query: filterTextSchema
+      .optional()
+      .describe("Case-insensitive text matched against name and description."),
+    type: z.enum(["triad", "seventh"]).optional(),
+    tonic: tonicSchema.optional(),
+    ...paginationInputSchema,
+  },
+  outputSchema: {
+    progressions: z.array(
+      z.object({
+        id: z.string(),
+        name: z.string(),
+        mode: z.string(),
+        type: z.string(),
+        roman: z.array(z.string()),
+        chords: z.array(z.string()).nullable(),
+        tags: z.array(z.string()),
+        description: z.string().nullable(),
+        usageExamples: z.string().nullable(),
+      }),
+    ),
+    availableTags: z.array(z.string()),
+    pageInfo: pageInfoSchema,
+  },
+  annotations: READ,
+  handler: async (args) => {
+    const query = args.query?.toLowerCase();
+    const matches = CHORD_PROGRESSIONS.filter(
+      (progression) =>
+        (!args.mode || progression.mode === args.mode) &&
+        (!args.type || progression.type === args.type) &&
+        (!args.tag || progression.tags.includes(args.tag)) &&
+        (!query ||
+          progression.name.toLowerCase().includes(query) ||
+          (progression.description ?? "").toLowerCase().includes(query)),
+    ).sort((a, b) => b.weight - a.weight || a.id.localeCompare(b.id));
+
+    const page = resolvePageRequest(args);
+    const slice = matches.slice(page.offset, page.offset + page.limit);
+
+    return toolSuccess(
+      {
+        progressions: slice.map((progression) => ({
+          id: progression.id,
+          name: progression.name,
+          mode: progression.mode,
+          type: progression.type,
+          roman: progression.roman,
+          chords: args.tonic
+            ? transposeProgression(progression, args.tonic).chords
+            : null,
+          tags: progression.tags,
+          description: progression.description ?? null,
+          usageExamples: progression.usageExamples ?? null,
+        })),
+        availableTags: getAllTags(),
+        pageInfo: buildPageInfo(page, slice.length, matches.length),
+      },
+      `Fant ${matches.length} progresjoner; viser ${slice.length}.`,
+    );
+  },
+});
+
+const suggestSubstitutionsTool = defineTool({
+  name: "suggest-substitutions",
+  scope: null,
+  title: "Suggest substitutions",
+  description:
+    "Suggests chord substitutions for one diatonic chord in a key (basic, spice and approach chords), ranked as on the app's substitution panel.",
+  inputSchema: {
+    tonic: tonicSchema,
+    mode: modeSchema,
+    degree: z
+      .number()
+      .int()
+      .min(1)
+      .max(7)
+      .describe("Scale degree of the chord to replace."),
+    nextDegree: z
+      .number()
+      .int()
+      .min(1)
+      .max(7)
+      .optional()
+      .describe("Degree of the chord that follows, for approach chords."),
+    profile: z
+      .enum(["triad", "seventh", "jazz"])
+      .optional()
+      .describe("How rich the suggested chords are. Default seventh."),
+    limit: z.number().int().min(1).max(30).optional().describe("Default 12."),
+  },
+  outputSchema: {
+    chord: z.object({ roman: z.string(), symbol: z.string() }),
+    suggestions: z.array(
+      z.object({
+        symbol: z.string(),
+        roman: z.string().nullable(),
+        category: z.enum(["basic", "spice", "approach"]),
+        reason: z.string(),
+        tags: z.array(z.string()),
+        sharedTones: z.number().int(),
+        score: z.number(),
+      }),
+    ),
+  },
+  annotations: READ,
+  handler: async ({ tonic, mode, degree, nextDegree, profile, limit }) => {
+    const richness: ChordRichnessProfile = profile ?? "seventh";
+    const allChords = buildDiatonicChords(tonic, mode, richness !== "triad");
+    const chord = allChords[degree - 1];
+    if (!chord) {
+      throw new ApplicationError("VALIDATION_ERROR", "Ugyldig trinn.");
+    }
+
+    const suggestions = suggestSubstitutions({
+      tonic,
+      mode,
+      chord,
+      allChords,
+      nextChord: nextDegree ? allChords[nextDegree - 1] : undefined,
+      includeSpice: true,
+      includeApproach: nextDegree !== undefined,
+      profile: richness,
+    })
+      .slice(0, limit ?? 12)
+      .map((suggestion) => ({
+        symbol: suggestion.symbol,
+        roman: suggestion.roman ?? null,
+        category: suggestion.category,
+        reason: suggestion.reason,
+        tags: suggestion.tags,
+        sharedTones: suggestion.sharedTones,
+        score: Math.round(suggestion.score * 100) / 100,
+      }));
+
+    return toolSuccess(
+      { chord: { roman: chord.roman, symbol: chord.symbol }, suggestions },
+      `${chord.symbol}: ${suggestions.map((entry) => entry.symbol).join(", ")}`,
+    );
+  },
+});
+
+const getChordVoicingsTool = defineTool({
+  name: "get-chord-voicings",
+  scope: null,
+  title: "Get chord voicings",
+  description:
+    "Returns guitar voicings for a chord symbol from Jazze's small curated set. frets lists low E to high E; x is a muted string. An empty list means the chord is not in the set.",
+  inputSchema: { chord: z.string().trim().min(1).max(20) },
+  outputSchema: {
+    voicings: z.array(
+      z.object({
+        name: z.string(),
+        frets: z.array(z.union([z.number().int(), z.literal("x")])),
+      }),
+    ),
+  },
+  annotations: READ,
+  handler: async ({ chord }) => {
+    const voicings = getVoicingsForChord(chord);
+    return toolSuccess(
+      { voicings },
+      voicings.length === 0
+        ? `Ingen lagrede grep for ${chord}.`
+        : voicings
+            .map((voicing) => `${voicing.name}: ${voicing.frets.join(" ")}`)
+            .join("; "),
+    );
+  },
+});
+
+export const theoryTools = [
+  getDiatonicChordsTool,
+  getScaleTool,
+  analyzeChordsTool,
+  transposeChordsTool,
+  findProgressionsTool,
+  suggestSubstitutionsTool,
+  getChordVoicingsTool,
+];

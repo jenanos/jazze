@@ -74,6 +74,16 @@ Voicings stored as `{ [chordSymbol]: Array<{ name, frets }> }` in `index.ts`. Fr
 
 Song, Section, OriginalSong, OriginalSection, SavedProgression
 
+## Application Layer & MCP
+
+Jazze exposes an MCP server at `/api/mcp` (OAuth 2.1 provider in the same app). It replaced the old copy-paste LLM import; see `docs/decisions/0001-mcp-i-stedet-for-llm-import.md` and `docs/runbooks/mcp-oauth.md`. The design mirrors the home-inventory repo.
+
+- **`apps/web/app/lib/application/`** — services shared by the web API routes and the MCP tools (songs, licks, saved progressions, groups). Every service takes an `ApplicationContext` (`userId`, `role`, `groupIds`, `enabledPages`) and puts access rules in the query's `where` (`access.ts`). Updates use optimistic locking via `expectedUpdatedAt`. Services throw `ApplicationError` (`NOT_FOUND`, `VALIDATION_ERROR`, `CONFLICT`, `FORBIDDEN`, …); `app/lib/api-context.ts` maps them to HTTP for the routes.
+- **Access rules:** read = admin, owner, `shared`, or member of the item's group; edit = admin, owner or group member; delete / change visibility = owner or admin.
+- **`apps/web/app/lib/mcp/`** — OAuth (`oauth/`), bearer auth (`auth/`), the tool registry (`tools/`), server instructions (`server.ts`) and prompts (`prompts.ts`). Define tools with `defineTool` / `defineWriteTool` (the latter writes `mcp_audit_events`). Scopes are `songs|licks|progressions` × `read|write`, limited per request to the user's enabled pages (songs→charts, licks→licks, progressions→progressions). Theory tools need no scope.
+- Write tools are only exposed for domains listed in `JAZZE_MCP_WRITE_DOMAINS`. `tools/index.test.ts` locks the write surface and `tools/shared.test.ts` checks tool enums against `@repo/theory` / `@repo/db`.
+- `@/*` resolves to `apps/web/*` (tsconfig + `vitest.config.ts`). Tests for the web app live next to the code (`*.test.ts`) and in `apps/web/tests/`.
+
 ## shadcn/ui Components
 
 All UI components in `packages/ui` are managed via the **shadcn CLI**. When you need a new shadcn component:

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useAuth, ALL_PAGES } from "../lib/auth-context";
 import type { PageId } from "../lib/auth-context";
 import { USER_THEME_OPTIONS, type UserTheme } from "../lib/theme";
+import { ConnectedAppsSection } from "./ConnectedAppsSection";
 
 interface GroupSummary {
   id: string;
@@ -243,6 +244,8 @@ export default function SettingsPage() {
           </ul>
         )}
       </section>
+
+      <ConnectedAppsSection />
     </div>
   );
 }

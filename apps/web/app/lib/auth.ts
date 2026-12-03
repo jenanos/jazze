@@ -3,6 +3,7 @@ import type { NextAuthConfig } from "next-auth";
 import { PrismaAdapter } from "@auth/prisma-adapter";
 import { Prisma, prisma } from "@repo/db";
 import ResendProvider from "next-auth/providers/resend";
+import { effectiveEnabledPages } from "./application/context";
 import {
   buildEmailSignInHtml,
   buildEmailSignInText,
@@ -225,29 +226,18 @@ export async function getEffectiveEnabledPages(
   userId: string,
   role: UserRole,
 ): Promise<PageId[]> {
-  if (role === "admin") {
-    return ["chords", "progressions", "charts", "practice", "licks"];
-  }
+  if (role === "admin") return effectiveEnabledPages(role, []);
 
   const memberships = await prisma.groupMember.findMany({
     where: { userId },
     include: { group: { select: { enabledPages: true } } },
   });
 
-  const union = new Set<string>();
-  for (const membership of memberships) {
-    for (const page of membership.group.enabledPages) {
-      union.add(page);
-    }
-  }
-
-  return Array.from(union).filter(
-    (p): p is PageId =>
-      p === "chords" ||
-      p === "progressions" ||
-      p === "charts" ||
-      p === "practice" ||
-      p === "licks",
+  // Same rule as the MCP session, so a token never reaches a page the web
+  // app would hide.
+  return effectiveEnabledPages(
+    role,
+    memberships.map((membership) => membership.group.enabledPages),
   );
 }
 

@@ -5,6 +5,32 @@ const nextConfig: NextConfig = {
   typescript: {
     ignoreBuildErrors: true,
   },
+  async headers() {
+    return [
+      {
+        // The OAuth consent screen is the one page where a click grants a
+        // third party access, so it must never be framed or cached, and it
+        // must not leak the request context through a referrer.
+        //
+        // `same-origin`, not `no-referrer`: under `no-referrer` the browser
+        // sends `Origin: null` on the consent form POST, and the decision
+        // endpoint rightly refuses a null Origin.
+        //
+        // No `form-action`: browsers apply it to the redirect that follows the
+        // consent POST as well, which would block the redirect to the client.
+        source: "/oauth/consent",
+        headers: [
+          { key: "X-Frame-Options", value: "DENY" },
+          {
+            key: "Content-Security-Policy",
+            value: "frame-ancestors 'none'; base-uri 'self'",
+          },
+          { key: "Referrer-Policy", value: "same-origin" },
+          { key: "Cache-Control", value: "no-store" },
+        ],
+      },
+    ];
+  },
 };
 
 export default nextConfig;
