@@ -22,7 +22,12 @@ import {
   idSchema,
   visibilitySchema,
 } from "./shared";
-import { serializeSongDetail, songDetailShape, songSummaryText } from "./songs";
+import {
+  capoDescription,
+  serializeSongDetail,
+  songDetailShape,
+  songSummaryText,
+} from "./songs";
 
 const lineSchema = z.string().max(1000);
 
@@ -71,6 +76,15 @@ const sectionInputSchema = z.object({
 
 const songResultShape = songDetailShape;
 
+const capoInputSchema = z
+  .number()
+  .int()
+  .min(0)
+  .max(12)
+  .nullable()
+  .optional()
+  .describe(capoDescription);
+
 async function songResult(
   session: McpSession,
   songId: string,
@@ -102,6 +116,7 @@ const createSongTool = defineWriteTool({
       .describe(
         "Key as «<tonic> <mode>», e.g. «F aeolian», «C ionian», «D dorian». Modes: ionian, dorian, phrygian, lydian, mixolydian, aeolian, locrian, harmonic_minor.",
       ),
+    capo: capoInputSchema,
     notes: z.string().max(5000).nullable().optional(),
     sections: z.array(sectionInputSchema).max(50).optional(),
     arrangement: z
@@ -125,6 +140,7 @@ const createSongTool = defineWriteTool({
         title: args.title,
         artist: args.artist,
         key: args.key,
+        capo: args.capo,
         notes: args.notes,
         sections: args.sections,
         arrangement: args.arrangement,
@@ -144,12 +160,13 @@ const updateSongTool = defineWriteTool({
   resourceType: "song",
   title: "Update song",
   description:
-    "Changes a song's title, artist, key, notes, arrangement or visibility. Only the fields you send change. Change sections with add-song-sections, update-song-section and delete-song-section. Changing the key does not transpose the chords; use transpose-chords and update each section if the user wants that. Only the owner can change visibility.",
+    "Changes a song's title, artist, key, capo, notes, arrangement or visibility. Only the fields you send change. Change sections with add-song-sections, update-song-section and delete-song-section. Changing the key does not transpose the chords; use transpose-chords and update each section if the user wants that. Only the owner can change visibility.",
   inputSchema: {
     songId: idSchema,
     title: z.string().trim().min(1).max(200).optional(),
     artist: z.string().max(200).nullable().optional(),
     key: z.string().max(100).nullable().optional(),
+    capo: capoInputSchema,
     notes: z.string().max(5000).nullable().optional(),
     arrangement: z
       .array(z.string())

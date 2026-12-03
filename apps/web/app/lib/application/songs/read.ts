@@ -34,6 +34,8 @@ export type SongSummary = {
 };
 
 export type SongDetail = SongSummary & {
+  /** Capo fret chosen for the song, 0–12, or null. Chords stay as written. */
+  capo: number | null;
   notes: string | null;
   arrangement: string[];
   sections: SongSection[];
@@ -147,6 +149,7 @@ export async function getSong(
     where: { AND: [{ id: songId }, visibleWhere(context)] },
     select: {
       ...summarySelect,
+      capo: true,
       notes: true,
       arrangement: true,
       sections: {
@@ -172,6 +175,7 @@ export async function getSong(
 
   return {
     ...toSummary(context, row, row.sections.length),
+    capo: row.capo,
     notes: row.notes,
     arrangement: row.arrangement ?? [],
     sections: row.sections.map((section) => ({

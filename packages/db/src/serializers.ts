@@ -21,6 +21,7 @@ export type SongResponse = {
   title: string;
   artist: string | null;
   key: string | null;
+  capo: number | null;
   notes: string | null;
   arrangement: string[];
   sections: SongSectionResponse[];
@@ -67,6 +68,7 @@ export function toSongResponse(song: SongWithSections): SongResponse {
     title: song.title,
     artist: song.artist,
     key: song.key,
+    capo: song.capo ?? null,
     notes: song.notes,
     arrangement: song.arrangement ?? [],
     sections: song.sections.map((section) =>
@@ -86,6 +88,7 @@ export function toOriginalSongResponse(
     title: song.title,
     artist: song.artist,
     key: song.key,
+    capo: null,
     notes: song.notes,
     arrangement: song.arrangement ?? [],
     sections: song.sections.map((section) =>

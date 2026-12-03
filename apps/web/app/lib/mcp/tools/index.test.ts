@@ -54,6 +54,7 @@ describe("tool registry", () => {
       "get-diatonic-chords",
       "get-scale",
       "get-server-info",
+      "suggest-capo",
       "suggest-substitutions",
       "transpose-chords",
     ]);

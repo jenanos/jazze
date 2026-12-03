@@ -51,3 +51,6 @@ export function getVoicingsForChord(symbol: string): Voicing[] {
 export function getVoicingDictionary(): VoicingDictionary {
   return VOICINGS;
 }
+
+export * from "./capo";
+export { OPEN_SHAPES, type OpenShape } from "./open-shapes";

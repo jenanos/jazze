@@ -40,6 +40,15 @@ export function Navigation() {
   const homeHref = firstEnabled?.path ?? "/charts";
 
   const enabledLinks = ALL_PAGES.filter((page) => isPageEnabled(page.id));
+  // The capo page is a guitarist's view of the charts, so it comes with them.
+  const chartsIndex = enabledLinks.findIndex((page) => page.id === "charts");
+  if (chartsIndex >= 0) {
+    enabledLinks.splice(chartsIndex + 1, 0, {
+      id: "charts",
+      label: "Capo",
+      path: "/capo",
+    });
+  }
 
   const closeMenu = () => setIsMenuOpen(false);
 
@@ -59,7 +68,7 @@ export function Navigation() {
         <div className="hidden md:flex items-center gap-4 text-sm">
           {enabledLinks.map((page) => (
             <Link
-              key={page.id}
+              key={page.path}
               href={page.path}
               className="text-muted-foreground hover:text-primary hover:underline"
             >
@@ -118,7 +127,7 @@ export function Navigation() {
           <div className="flex flex-col px-3 py-2 text-sm">
             {enabledLinks.map((page) => (
               <Link
-                key={page.id}
+                key={page.path}
                 href={page.path}
                 onClick={closeMenu}
                 className="rounded-md px-3 py-2 text-foreground hover:bg-muted"

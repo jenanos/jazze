@@ -15,6 +15,8 @@ export interface Song {
     title: string;
     artist?: string;
     key?: string;
+    /** Capo fret for the capo page; chords stay as written. */
+    capo?: number | null;
     sections: Section[];
     arrangement: string[];
     notes?: string; // sang-notater (som før)

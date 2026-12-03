@@ -81,11 +81,15 @@ export const lickUpdateSchema = z.object({
 });
 
 
+/** Capo fret, 0–12; null clears it. */
+export const capoSchema = z.number().int().min(0).max(12).nullable();
+
 export const songCreateSchema = z.object({
   id: z.string().trim().min(1).optional(),
   title: z.string().trim().min(1, "Title is required"),
   artist: optionalNullableString,
   key: optionalNullableString,
+  capo: capoSchema.optional(),
   notes: optionalNullableString,
   arrangement: z.array(z.string()).optional().default([]),
   sections: z.array(sectionInputSchema).optional().default([]),
@@ -97,6 +101,7 @@ export const songUpdateSchema = z.object({
   title: z.string().trim().min(1).optional(),
   artist: optionalNullableString,
   key: optionalNullableString,
+  capo: capoSchema.optional(),
   notes: optionalNullableString,
   arrangement: z.array(z.string()).optional(),
   sections: z.array(sectionInputSchema).optional(),

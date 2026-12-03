@@ -110,6 +110,9 @@ model Song {
   title       String
   artist      String?
   key         String?
+  /// Capo fret the guitarist plays the song with; null means no capo chosen.
+  /// Chords stay as written (sounding pitch); the capo page shows the shapes.
+  capo        Int?
   notes       String?
   arrangement String[]  @default([])
   visibility  String    @default("private") // "private" | "group" | "shared"
