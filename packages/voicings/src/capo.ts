@@ -127,8 +127,23 @@ type SuffixCandidate = { suffix: string; simplified: boolean };
  * The shape suffixes that can stand for a chord, best first. The first is the
  * chord itself when Jazze has shapes for it; later ones drop extensions, so a
  * Cm9 can still be played as Cm7 or Cm.
+ *
+ * No shape here has a flattened fifth outside the diminished family, so for
+ * C7b5 or Cmaj7b5 every candidate plays the natural fifth and is marked
+ * simplified.
  */
 export function suffixCandidates(parsed: ParsedChordSymbol): SuffixCandidate[] {
+  const candidates = baseSuffixCandidates(parsed);
+  const diminished =
+    parsed.baseQuality === "diminished" ||
+    parsed.baseQuality === "half-diminished";
+  const flatFifth = !diminished && /(b|-)5/.test(parsed.body.toLowerCase());
+  return flatFifth
+    ? candidates.map((candidate) => ({ ...candidate, simplified: true }))
+    : candidates;
+}
+
+function baseSuffixCandidates(parsed: ParsedChordSymbol): SuffixCandidate[] {
   const body = parsed.body.toLowerCase();
   const ext = new Set<string>(parsed.extensions);
   const has = (token: string) => ext.has(token as never);

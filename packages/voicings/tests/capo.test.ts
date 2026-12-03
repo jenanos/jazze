@@ -215,3 +215,20 @@ describe("songChords", () => {
     ]);
   });
 });
+
+describe("altered fifths", () => {
+  it("marks shapes for flattened-fifth chords as simplified", () => {
+    for (const chord of ["C7(b5)", "Cmaj7b5", "Cmaj7(b5)", "C7-5"]) {
+      expect(shapeForChord(chord, 0)?.simplified, chord).toBe(true);
+    }
+  });
+
+  it("does not flag half-diminished or diminished chords", () => {
+    expect(shapeForChord("Em7b5", 0)).toMatchObject({ shape: "Em7b5", simplified: false });
+    expect(shapeForChord("Bdim7", 0)?.simplified).toBe(false);
+  });
+
+  it("marks sharp-fifth sevenths as simplified augmented shapes", () => {
+    expect(shapeForChord("C7#5", 0)).toMatchObject({ shape: "Caug", simplified: true });
+  });
+});
