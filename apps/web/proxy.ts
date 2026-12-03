@@ -3,11 +3,28 @@ import type { NextRequest } from "next/server";
 
 const PUBLIC_PATHS = ["/login", "/login/verify", "/api/auth"];
 
+// MCP clients authenticate with a bearer token and never have an Auth.js
+// cookie, so these paths must reach their route handlers. "Public" here only
+// means the proxy lets the request through — every one of these routes runs
+// its own full authentication.
+//
+// The trailing slash on "/api/oauth/" matters: `startsWith` would otherwise
+// also match an unrelated path such as "/api/oauthfoo".
+const MCP_PUBLIC_PATHS = ["/api/oauth/", "/.well-known/"];
+const EXACT_PUBLIC_PATHS = ["/api/mcp"];
+
+export function isPublicPathname(pathname: string) {
+  return (
+    EXACT_PUBLIC_PATHS.includes(pathname) ||
+    PUBLIC_PATHS.some((path) => pathname.startsWith(path)) ||
+    MCP_PUBLIC_PATHS.some((path) => pathname.startsWith(path))
+  );
+}
+
 export function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;
 
-  const isPublic = PUBLIC_PATHS.some((path) => pathname.startsWith(path));
-  if (isPublic) return NextResponse.next();
+  if (isPublicPathname(pathname)) return NextResponse.next();
 
   // Only check for session cookie presence here (edge-compatible).
   // Full session validation + role checks happen server-side via auth().

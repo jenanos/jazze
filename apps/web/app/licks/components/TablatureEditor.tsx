@@ -299,7 +299,7 @@ export function TablatureEditor({ data, onChange }: TablatureEditorProps) {
     if (undoStack.current.length > MAX_HISTORY) undoStack.current.shift();
   };
 
-  // External data replacements (e.g. LLM-import) bypass update(); make them
+  // External data replacements (e.g. loading a saved lick) bypass update(); make them
   // undoable instead of leaving a stale history behind.
   useEffect(() => {
     if (data === lastData.current) return;

@@ -35,7 +35,7 @@ export function ChordDisplay({ chordLine, degreeLine, className, onClick, onChor
             const rawDegrees = dLines[lineIndex]
                 ? dLines[lineIndex].split(/[\s|-]+/).filter(Boolean)
                 : [];
-            // Strip any time signatures the LLM may have put in degreeLines
+            // Strip any time signatures that imported data may have put in degreeLines
             const degrees = stripTimeSignatures(rawDegrees);
 
             const tokens: Token[] = [];

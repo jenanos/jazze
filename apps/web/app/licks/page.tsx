@@ -304,7 +304,7 @@ export default function LicksPage() {
 
         {!selectedLick ? (
           <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
-            Importer et lick for å bygge biblioteket ditt.
+            Legg til et lick for å bygge biblioteket ditt.
           </div>
         ) : (
           <div className="mx-auto max-w-5xl space-y-5">

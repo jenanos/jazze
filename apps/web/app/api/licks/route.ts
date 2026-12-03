@@ -5,7 +5,8 @@ import {
   toLickResponse,
   type Prisma,
 } from "@repo/db";
-import { ZodError } from "zod";
+import { errorResponse, requireRequestContext } from "../../lib/api-context";
+import { createLick } from "../../lib/application/licks/service";
 import { auth, type SessionUser } from "../../lib/auth";
 
 // GET /api/licks - Fetch licks visible to the current user
@@ -56,57 +57,16 @@ export async function GET() {
 
 // POST /api/licks - Create a new lick
 export async function POST(request: Request) {
+  const resolved = await requireRequestContext();
+  if (!resolved.ok) return resolved.response;
+
   try {
-    const session = await auth();
-    if (!session?.user?.id) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    const user = session.user as SessionUser;
-    const body = await request.json();
-    const parsed = lickCreateSchema.parse(body);
-
-    if (parsed.visibility === "group" && parsed.groupId) {
-      const membership = await prisma.groupMember.findUnique({
-        where: {
-          userId_groupId: { userId: user.id, groupId: parsed.groupId },
-        },
-      });
-      if (!membership && user.role !== "admin") {
-        return NextResponse.json(
-          { error: "Not a member of the specified group" },
-          { status: 403 },
-        );
-      }
-    }
-
-    const lick = await prisma.lick.create({
-      data: {
-        title: parsed.title,
-        key: parsed.key ?? null,
-        description: parsed.description ?? null,
-        tags: parsed.tags,
-        tuning: parsed.tuning ?? null,
-        data: parsed.data,
-        visibility: parsed.visibility,
-        userId: user.id,
-        groupId:
-          parsed.visibility === "group" ? (parsed.groupId ?? null) : null,
-      },
-    });
+    const parsed = lickCreateSchema.parse(await request.json());
+    const { id } = await createLick(resolved.context, parsed);
+    const lick = await prisma.lick.findUniqueOrThrow({ where: { id } });
 
     return NextResponse.json(toLickResponse(lick), { status: 201 });
   } catch (error) {
-    if (error instanceof ZodError) {
-      return NextResponse.json(
-        { error: "Invalid request body", issues: error.issues },
-        { status: 400 },
-      );
-    }
-    console.error("Error creating lick:", error);
-    return NextResponse.json(
-      { error: "Failed to create lick" },
-      { status: 500 },
-    );
+    return errorResponse(error, "Failed to create lick");
   }
 }

@@ -80,9 +80,6 @@ export const lickUpdateSchema = z.object({
   groupId: z.string().trim().min(1).optional().nullable(),
 });
 
-export const lickImportSchema = z.object({
-  licks: z.array(lickCreateSchema).min(1, "At least one lick is required"),
-});
 
 export const songCreateSchema = z.object({
   id: z.string().trim().min(1).optional(),

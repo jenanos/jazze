@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation";
 import { lickDataToAlphaTex, type LickData } from "@repo/theory";
 import { Button } from "@repo/ui/button";
 import { Input } from "@repo/ui/input";
-import { Label } from "@repo/ui/label";
 import { Textarea } from "@repo/ui/textarea";
 import { AlphaTabPreview } from "./AlphaTabPreview";
 import { TablatureEditor } from "./TablatureEditor";
@@ -35,39 +34,6 @@ const BLANK_LICK_DATA: LickData = {
     { bar: 1, beat: 2.5, duration: "8", string: 2, fret: 5 },
   ],
 };
-
-const LLM_PROMPT = `Du er en presis transkribent for gitar-licks. Returner kun ett gyldig JSON-objekt, uten markdown, som matcher:
-
-{
-  "title": "Kort navn",
-  "key": "A minor",
-  "description": "Valgfri kommentar",
-  "tags": ["blues", "pentatonic"],
-  "tuning": "EADGBE",
-  "data": {
-    "version": 1,
-    "meter": "4/4",
-    "feel": "straight",
-    "events": [
-      {
-        "bar": 1,
-        "beat": 1,
-        "duration": "8",
-        "string": 1,
-        "fret": 3,
-        "technique": "slide",
-        "toFret": 5,
-        "ghost": false
-      }
-    ]
-  }
-}
-
-Regler:
-- string er 1-6 der 1 er lys E-streng og 6 er mørk E-streng.
-- data.feel må være "straight", "swing" eller "triplets".
-- duration bruker "1", "2", "4", "8", "16" osv. Bruk "8t" for åttedels-trioler.
-- technique kan være "slide", "hammer", "pull", "bend", "vibrato", "tie" eller "ghost".`;
 
 function createInitialDraft(): LickCreateData {
   return {
@@ -115,38 +81,6 @@ function parseTags(value: string): string[] {
     .filter(Boolean);
 }
 
-function parseLlmDraft(jsonText: string): LickCreateData {
-  const parsed = JSON.parse(jsonText) as Partial<LickCreateData>;
-  if (!parsed || typeof parsed !== "object") {
-    throw new Error("JSON må være et objekt.");
-  }
-  if (!parsed.title || typeof parsed.title !== "string") {
-    throw new Error("JSON mangler title.");
-  }
-  if (!parsed.data || !Array.isArray(parsed.data.events)) {
-    throw new Error("JSON mangler data.events.");
-  }
-
-  return {
-    title: parsed.title,
-    key: typeof parsed.key === "string" ? parsed.key : "",
-    description:
-      typeof parsed.description === "string" ? parsed.description : "",
-    tags: Array.isArray(parsed.tags)
-      ? parsed.tags.filter((tag): tag is string => typeof tag === "string")
-      : [],
-    tuning: typeof parsed.tuning === "string" ? parsed.tuning : "EADGBE",
-    visibility: parsed.visibility ?? "private",
-    groupId: parsed.groupId ?? null,
-    data: {
-      version: 1,
-      meter: parsed.data.meter || "4/4",
-      feel: normalizeLickFeel(parsed.data.feel),
-      events: parsed.data.events,
-    },
-  };
-}
-
 export function LickEditorPage({ lickId }: LickEditorPageProps) {
   const router = useRouter();
   const mode: EditorMode = lickId ? "edit" : "create";
@@ -154,12 +88,10 @@ export function LickEditorPage({ lickId }: LickEditorPageProps) {
   const [draft, setDraft] = useState<LickCreateData>(() =>
     createInitialDraft(),
   );
-  const [llmJson, setLlmJson] = useState("");
   const [visibility, setVisibility] = useState<LickVisibility>("private");
   const [selectedGroupId, setSelectedGroupId] = useState("");
   const [isLoading, setIsLoading] = useState(Boolean(lickId));
   const [isSaving, setIsSaving] = useState(false);
-  const [promptCopied, setPromptCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -210,28 +142,6 @@ export function LickEditorPage({ lickId }: LickEditorPageProps) {
 
   const updateData = (data: LickData) => {
     setDraft((current) => ({ ...current, data }));
-  };
-
-  const copyPrompt = async () => {
-    try {
-      await navigator.clipboard.writeText(LLM_PROMPT);
-      setPromptCopied(true);
-      setTimeout(() => setPromptCopied(false), 2000);
-    } catch {
-      setError("Kunne ikke kopiere prompt automatisk.");
-    }
-  };
-
-  const applyLlmJson = () => {
-    setError(null);
-    try {
-      const nextDraft = parseLlmDraft(llmJson);
-      setDraft(nextDraft);
-      setVisibility(nextDraft.visibility ?? "private");
-      setSelectedGroupId(nextDraft.groupId ?? "");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Kunne ikke tolke JSON.");
-    }
   };
 
   const save = async () => {
@@ -410,28 +320,11 @@ export function LickEditorPage({ lickId }: LickEditorPageProps) {
               )}
             </div>
 
-            <div className="space-y-2 border-t border-border pt-4">
-              <div className="flex items-center justify-between gap-2">
-                <Label>LLM-import</Label>
-                <Button type="button" variant="outline" onClick={copyPrompt}>
-                  {promptCopied ? "Kopiert!" : "Kopier prompt"}
-                </Button>
-              </div>
-              <Textarea
-                value={llmJson}
-                onChange={(event) => setLlmJson(event.target.value)}
-                className="min-h-32 font-mono text-xs"
-                placeholder='{ "title": "...", "data": { "version": 1, "events": [] } }'
-              />
-              <Button
-                type="button"
-                variant="outline"
-                onClick={applyLlmJson}
-                disabled={!llmJson.trim()}
-              >
-                Bruk JSON
-              </Button>
-            </div>
+            <p className="border-t border-border pt-4 text-xs text-muted-foreground">
+              Vil du transkribere en lick fra tab, noter eller bilde? Koble en
+              AI-assistent til Jazze under Innstillinger → Tilkoblede apper, og
+              be den legge inn licken.
+            </p>
           </section>
 
           <section className="space-y-4">
