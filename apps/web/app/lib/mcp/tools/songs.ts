@@ -72,8 +72,12 @@ const songSummaryShape = {
 
 export const songSummarySchema = z.object(songSummaryShape);
 
+export const capoDescription =
+  "Capo fret the user plays the song with (0–12), or null. Chords are stored as written in the sheet music (sounding pitch); Jazze's capo page shows the shape to play for each. suggest-capo finds the fret with the most open shapes.";
+
 export const songDetailShape = {
   ...songSummaryShape,
+  capo: z.number().int().nullable().describe(capoDescription),
   notes: z.string().nullable(),
   arrangement: z
     .array(z.string())
@@ -118,6 +122,7 @@ export function serializeSongSummary(song: SongSummary) {
 export function serializeSongDetail(song: SongDetail) {
   return {
     ...serializeSongSummary(song),
+    capo: song.capo,
     notes: song.notes,
     arrangement: song.arrangement,
     sections: song.sections.map(serializeSection),
@@ -127,7 +132,7 @@ export function serializeSongDetail(song: SongDetail) {
 
 export function songSummaryText(song: SongDetail) {
   const sections = song.sections.length === 1 ? "seksjon" : "seksjoner";
-  return `«${song.title}»${song.artist ? ` (${song.artist})` : ""}${song.key ? ` i ${song.key}` : ""}: ${song.sections.length} ${sections}, arrangement med ${song.arrangement.length} deler.`;
+  return `«${song.title}»${song.artist ? ` (${song.artist})` : ""}${song.key ? ` i ${song.key}` : ""}${song.capo ? `, capo ${song.capo}` : ""}: ${song.sections.length} ${sections}, arrangement med ${song.arrangement.length} deler.`;
 }
 
 const listSongsTool = defineTool({

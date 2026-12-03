@@ -62,6 +62,8 @@ To run a single test file: `pnpm --filter @repo/theory vitest run tests/<file>.t
 
 Voicings stored as `{ [chordSymbol]: Array<{ name, frets }> }` in `index.ts`. Frets array follows EADGBE tuning, `"x"` = muted string.
 
+`capo.ts` plans capo placement for open-chord guitarists: `planCapo(chords)` scores capo 0–9 against the curated open shapes in `open-shapes.ts` (each validated against its chord tones in `tests/open-shapes.test.ts`) and falls back to movable barre shapes. Used by the `/capo` page and the `suggest-capo` MCP tool. A song's `capo` field stores the chosen fret; chords always stay as written (see `docs/decisions/0002-capo-som-felt-pa-lat.md`).
+
 ### Key domain types
 
 - `ModeId` — union of mode strings (ionian, dorian, phrygian, etc.)

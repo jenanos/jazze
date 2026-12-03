@@ -14,7 +14,14 @@ import {
   type ChordRichnessProfile,
   type ModeId,
 } from "@repo/theory";
-import { getVoicingsForChord } from "@repo/voicings";
+import {
+  chordsFromLines,
+  DEFAULT_MAX_CAPO,
+  getVoicingsForChord,
+  MAX_CAPO,
+  planCapo,
+  type CapoShape,
+} from "@repo/voicings";
 import { z } from "zod";
 
 import { ApplicationError } from "../../application/errors";
@@ -460,6 +467,154 @@ const getChordVoicingsTool = defineTool({
   },
 });
 
+const fretSchema = z.union([z.number().int(), z.literal("x")]);
+
+const capoShapeSchema = z.object({
+  original: z.string().describe("The chord as written in the chart."),
+  transposed: z
+    .string()
+    .describe("The chord moved down by the capo, e.g. Fm9 → Em9 at capo 1."),
+  shape: z
+    .string()
+    .describe("The grip to play, e.g. Em7. Can be simpler than transposed."),
+  name: z.string().describe("Short description, e.g. «Åpen Em» or «Barré 2. bånd»."),
+  frets: z
+    .array(fretSchema)
+    .describe("Low E to high E, relative to the capo; x is a muted string."),
+  kind: z
+    .enum(["open", "partial", "barre"])
+    .describe("open: no barre; partial: small partial barre (e.g. small F); barre: barre or movable shape."),
+  simplified: z
+    .boolean()
+    .describe("The shape leaves out extensions of the chord (e.g. Em9 played as Em7)."),
+  droppedBass: z
+    .string()
+    .nullable()
+    .describe("Slash bass the shape does not play, in shape terms."),
+});
+
+function serializeCapoShape(shape: CapoShape) {
+  return {
+    original: shape.original,
+    transposed: shape.transposed,
+    shape: shape.shape,
+    name: shape.name,
+    frets: shape.frets,
+    kind: shape.kind,
+    simplified: shape.simplified,
+    droppedBass: shape.droppedBass,
+  };
+}
+
+const suggestCapoTool = defineTool({
+  name: "suggest-capo",
+  scope: null,
+  title: "Suggest capo",
+  description:
+    "For a guitarist who prefers open chords: finds the capo fret where a song's chords can be played with the most open shapes (no barre), and which shape each chord becomes there, e.g. Fm with capo 1 is played as Em. Give the chords exactly as written in the sheet music. Every capo from 0 to maxCapo is scored; options lists the best first. Frets are relative to the capo, so they are the grips the user knows without one. Use the same chord lines you store in a song, then save the chosen fret as the song's capo.",
+  inputSchema: {
+    chordLines: z
+      .array(z.string().max(1000))
+      .min(1)
+      .max(300)
+      .describe(
+        "Chord lines as in a song section, e.g. «Fm - B♭m - E♭ - A♭». Time signatures and % are understood. Send every row so chords played often weigh more.",
+      ),
+    maxCapo: z
+      .number()
+      .int()
+      .min(0)
+      .max(MAX_CAPO)
+      .optional()
+      .describe(`Highest capo fret to consider. Default ${DEFAULT_MAX_CAPO}.`),
+    capo: z
+      .number()
+      .int()
+      .min(0)
+      .max(MAX_CAPO)
+      .optional()
+      .describe(
+        "Show the shapes for this capo fret instead of the recommended one, e.g. the one the user already has.",
+      ),
+  },
+  outputSchema: {
+    recommendedCapo: z.number().int(),
+    capo: z.number().int().describe("The fret shapes and shapeLines are for."),
+    shapes: z
+      .array(capoShapeSchema)
+      .describe("One per distinct chord, in order of first appearance."),
+    shapeLines: z
+      .array(z.string())
+      .describe("chordLines with every chord replaced by its shape at capo."),
+    options: z
+      .array(
+        z.object({
+          capo: z.number().int(),
+          score: z
+            .number()
+            .describe("Average difficulty per chord played; lower is better."),
+          openCount: z.number().int(),
+          barreCount: z.number().int(),
+          openShare: z
+            .number()
+            .describe("Share of chords played (with repeats) without a full barre, 0–1."),
+          barreChords: z
+            .array(z.string())
+            .describe("Chords (as written) that need a barre at this capo."),
+        }),
+      )
+      .describe("Every capo considered, best first."),
+    unrecognized: z
+      .array(z.string())
+      .describe("Tokens that are not chords, e.g. N.C. or x2. Check them."),
+  },
+  annotations: READ,
+  handler: async ({ chordLines, maxCapo, capo }) => {
+    const plan = planCapo(chordsFromLines(chordLines), {
+      maxCapo: Math.max(maxCapo ?? DEFAULT_MAX_CAPO, capo ?? 0),
+    });
+    const chosenCapo = capo ?? plan.recommendedCapo;
+    const chosen = plan.options[chosenCapo];
+    if (!chosen) {
+      throw new ApplicationError("VALIDATION_ERROR", "Ugyldig capo.");
+    }
+    const byOriginal = new Map(
+      chosen.shapes.map((shape) => [shape.original, shape.shape]),
+    );
+    const shapeLines = chordLines.map((line) =>
+      line.replace(/[^|\s-]+/g, (token) => byOriginal.get(token) ?? token),
+    );
+
+    const options = [...plan.options]
+      .sort((a, b) => a.score - b.score || a.capo - b.capo)
+      .map((option) => ({
+        capo: option.capo,
+        score: option.score,
+        openCount: option.openCount,
+        barreCount: option.barreCount,
+        openShare: option.openShare,
+        barreChords: option.shapes
+          .filter((shape) => shape.kind === "barre")
+          .map((shape) => shape.original),
+      }));
+
+    const pairs = chosen.shapes
+      .map((shape) => `${shape.original}→${shape.shape}`)
+      .join(", ");
+    return toolSuccess(
+      {
+        recommendedCapo: plan.recommendedCapo,
+        capo: chosenCapo,
+        shapes: chosen.shapes.map(serializeCapoShape),
+        shapeLines,
+        options,
+        unrecognized: plan.unrecognized,
+      },
+      `Capo ${chosenCapo}${chosenCapo === plan.recommendedCapo ? " (anbefalt)" : `; anbefalt er capo ${plan.recommendedCapo}`}: ${pairs}. ${chosen.openCount} av ${chosen.shapes.length} akkorder uten barré.`,
+    );
+  },
+});
+
 export const theoryTools = [
   getDiatonicChordsTool,
   getScaleTool,
@@ -468,4 +623,5 @@ export const theoryTools = [
   findProgressionsTool,
   suggestSubstitutionsTool,
   getChordVoicingsTool,
+  suggestCapoTool,
 ];

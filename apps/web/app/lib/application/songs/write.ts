@@ -174,10 +174,22 @@ function sectionRows(songId: string, sections: NormalizedSection[], start = 0) {
   }));
 }
 
+/** Highest capo fret a song can store; the database checks the same range. */
+export const MAX_CAPO_FRET = 12;
+
+function normalizeCapo(capo: number | null | undefined) {
+  if (capo === undefined || capo === null) return capo;
+  if (!Number.isInteger(capo) || capo < 0 || capo > MAX_CAPO_FRET) {
+    validationError(`capo må være et heltall fra 0 til ${MAX_CAPO_FRET}.`);
+  }
+  return capo;
+}
+
 export type CreateSongInput = {
   title: string;
   artist?: string | null;
   key?: string | null;
+  capo?: number | null;
   notes?: string | null;
   sections?: SectionInput[];
   arrangement?: string[];
@@ -226,6 +238,7 @@ export async function createSong(
         title,
         artist: optionalText(input.artist, "Artist", MAX_TITLE_LENGTH) ?? null,
         key: optionalText(input.key, "Toneart", MAX_SHORT_TEXT_LENGTH) ?? null,
+        capo: normalizeCapo(input.capo) ?? null,
         notes: optionalText(input.notes, "Notater", MAX_TEXT_LENGTH) ?? null,
         arrangement,
         visibility,
@@ -316,6 +329,7 @@ export type UpdateSongInput = {
   title?: string;
   artist?: string | null;
   key?: string | null;
+  capo?: number | null;
   notes?: string | null;
   arrangement?: string[];
   visibility?: Visibility;
@@ -341,6 +355,9 @@ export async function updateSong(
   }
   if (input.key !== undefined) {
     data.key = optionalText(input.key, "Toneart", MAX_SHORT_TEXT_LENGTH);
+  }
+  if (input.capo !== undefined) {
+    data.capo = normalizeCapo(input.capo);
   }
   if (input.notes !== undefined) {
     data.notes = optionalText(input.notes, "Notater", MAX_TEXT_LENGTH);

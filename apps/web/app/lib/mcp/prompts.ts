@@ -14,6 +14,7 @@ import { sessionHasScope, type McpSession } from "./auth/session";
 export function registerPrompts(server: McpServer, session: McpSession) {
   if (sessionHasScope(session, "songs:write")) {
     registerSongImportPrompt(server);
+    registerCapoPrompt(server);
   }
   if (sessionHasScope(session, "licks:write")) {
     registerLickImportPrompt(server);
@@ -32,6 +33,20 @@ export function songImportPromptText(hint?: string) {
     "6. Definer hver ulike seksjon én gang og bygg arrangement som rekkefølgen de spilles i, med samme seksjons-id flere ganger der en seksjon gjentas.",
     "7. Opprett alt i ett kall med create-song. Den blir privat; spør meg før du deler den med en gruppe (list-groups) eller alle.",
     "8. Avslutt med en kort oppsummering: seksjonene, arrangementet og det du var usikker på.",
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+export function capoPromptText(hint?: string) {
+  return [
+    "Jeg vil spille låten fra noten, akkordarket eller bildet jeg har delt med capo og flest mulig åpne grep. Legg den inn i Jazze med riktig capo.",
+    hint?.trim() ? `Om låten: ${hint.trim()}` : null,
+    "1. Sjekk med list-songs om låten finnes fra før. Finnes den, bruk den og oppdater capo i stedet for å lage en ny.",
+    "2. Les av akkordene nøyaktig slik de står i noten (klingende toner, f.eks. Fm, B♭m7, E♭/G). Ikke transponer dem og ikke skriv grepene inn i chordLines.",
+    "3. Kjør suggest-capo med alle akkordlinjene. Den gir anbefalt capo, grepet for hver akkord og hvilke capo-plasseringer som ellers fungerer.",
+    "4. Opprett låten med create-song som i importer-lat (tittel, toneart, seksjoner, chordLines, degreeLines med analyze-chords, arrangement), og sett capo til anbefalt bånd. Har jeg sagt hvilken capo jeg vil bruke, bruk den.",
+    "5. Oppsummer: capo-båndet, hver originalakkord → grep (f.eks. Fm → Em), og akkorder som fortsatt krever barré eller er forenklet. Nevn et alternativt capo-bånd hvis det er nesten like godt.",
   ]
     .filter(Boolean)
     .join("\n");
@@ -71,6 +86,26 @@ function registerSongImportPrompt(server: McpServer) {
         {
           role: "user",
           content: { type: "text", text: songImportPromptText(om) },
+        },
+      ],
+    }),
+  );
+}
+
+function registerCapoPrompt(server: McpServer) {
+  server.registerPrompt(
+    "capo-fra-note",
+    {
+      title: "Capo-ark fra note eller bilde",
+      description:
+        "Leser akkordene fra en note eller et bilde, finner capo-båndet med flest åpne grep og lagrer låten med capo, slik at capo-siden viser originalakkord og grep side om side.",
+      argsSchema: { om: hintSchema },
+    },
+    ({ om }) => ({
+      messages: [
+        {
+          role: "user",
+          content: { type: "text", text: capoPromptText(om) },
         },
       ],
     }),
