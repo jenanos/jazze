@@ -291,6 +291,36 @@ describe("authenticated MCP route", () => {
     expect(oversized.status).toBe(413);
   });
 
+  it("stops reading an endless body at the limit instead of buffering it", async () => {
+    const chunk = new Uint8Array(64 * 1024).fill(0x20);
+    let pulls = 0;
+    const cancel = vi.fn();
+    const endless = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulls += 1;
+        controller.enqueue(chunk);
+      },
+      cancel,
+    });
+    const base = mcpRequest({ jsonrpc: "2.0", id: 1, method: "ping" });
+    const headers = new Headers(base.headers);
+    headers.delete("content-length");
+    const request = new Request(base.url, {
+      method: "POST",
+      headers,
+      body: endless,
+      duplex: "half",
+    } as RequestInit);
+
+    const response = await handleMcpPostRequest(request, dependencies());
+
+    expect(response.status).toBe(413);
+    expect(cancel).toHaveBeenCalled();
+    expect(pulls * chunk.byteLength).toBeLessThan(
+      MCP_MAX_REQUEST_BYTES + 3 * chunk.byteLength,
+    );
+  });
+
   it("initializes over stateless Streamable HTTP with a JSON response", async () => {
     const response = await handleMcpPostRequest(
       mcpRequest({

@@ -342,25 +342,25 @@ export class McpOAuthClientRegistry {
 export const clientRegistry = new McpOAuthClientRegistry();
 
 /**
- * Returns the body as text, or null as soon as more than `maxBytes` (decoded)
+ * Reads a request or response body. Returns it as text, or null as soon as more than `maxBytes` (decoded)
  * have arrived, cancelling the rest of the stream. A declared
  * `content-length` over the limit is refused without reading anything.
  */
 export async function readBodyWithinLimit(
-  response: Response,
+  message: Pick<Request | Response, "headers" | "body">,
   maxBytes: number,
 ): Promise<string | null> {
-  const declared = Number(response.headers.get("content-length"));
+  const declared = Number(message.headers.get("content-length"));
   if (Number.isFinite(declared) && declared > maxBytes) {
-    await response.body?.cancel().catch(() => undefined);
+    await message.body?.cancel().catch(() => undefined);
     return null;
   }
 
-  if (!response.body) {
+  if (!message.body) {
     return "";
   }
 
-  const reader = response.body.getReader();
+  const reader = message.body.getReader();
   const chunks: Uint8Array[] = [];
   let received = 0;
 

@@ -15,6 +15,7 @@ import {
   type McpConfig,
 } from "@/app/lib/mcp/config";
 import { MCP_MAX_REQUEST_BYTES } from "@/app/lib/mcp/constants";
+import { readBodyWithinLimit } from "@/app/lib/mcp/oauth/client-registry";
 import {
   describeJsonRpcBody,
   logMcpRequest,
@@ -151,13 +152,6 @@ async function authenticate(
   }
 }
 
-async function readBody(request: Request) {
-  const body = await request.text();
-  const bytes = Buffer.byteLength(body, "utf8");
-
-  return { body, bytes };
-}
-
 export async function handleMcpPostRequest(
   request: Request,
   dependencies: McpRouteDependencies,
@@ -261,8 +255,10 @@ export async function handleMcpPostRequest(
   // The body is read here rather than handed straight to the transport so the
   // real byte count can be enforced (a lying `content-length` proves nothing)
   // and so the JSON-RPC method can be logged. Tool arguments are never read.
-  const { body, bytes } = await readBody(request);
-  if (bytes > MCP_MAX_REQUEST_BYTES) {
+  // The stream is cancelled as soon as the limit is passed, so an oversized
+  // or endless body never gets buffered in full.
+  const body = await readBodyWithinLimit(request, MCP_MAX_REQUEST_BYTES);
+  if (body === null) {
     return finish(
       jsonResponse(
         {
