@@ -76,7 +76,7 @@ importers:
         specifier: ^6.9.4
         version: 6.9.4
       zod:
-        specifier: ^3.25.76
+        specifier: 3.25.76
         version: 3.25.76
     devDependencies:
       '@next/eslint-plugin-next':
