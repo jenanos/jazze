@@ -1,4 +1,8 @@
-import { parseChordSymbol, type ParsedChordSymbol } from "@repo/theory";
+import {
+  getChordCoreIntervals,
+  parseChordSymbol,
+  type ParsedChordSymbol,
+} from "@repo/theory";
 
 import { OPEN_SHAPES, type OpenShape } from "./open-shapes";
 
@@ -100,7 +104,8 @@ function shapeNoteName(pc: number) {
 
 /**
  * Brings common spellings into the form `parseChordSymbol` understands:
- * Unicode accidentals, parentheses, CM7/CΔ7 for maj7, C-7 and Cmin7 for minor.
+ * Unicode accidentals, parentheses, CM7/CΔ7 for maj7, C-7 and Cmin7 for
+ * minor, and C6/9 (which is not a slash chord).
  */
 export function normalizeCapoChord(symbol: string): string {
   let value = symbol
@@ -108,7 +113,9 @@ export function normalizeCapoChord(symbol: string): string {
     .replace(/♭/g, "b")
     .replace(/♯/g, "#")
     .replace(/[()]/g, "")
-    .replace(/Δ/g, "maj");
+    .replace(/Δ/g, "maj")
+    // 6/9 is a chord, not a slash bass.
+    .replace(/6\/9/g, "6add9");
   const match = value.match(/^([A-Ga-g][b#]?)(.*)$/);
   if (!match) return value;
   let [, root, body] = match as unknown as [string, string, string];
@@ -123,24 +130,91 @@ export function normalizeCapoChord(symbol: string): string {
 
 type SuffixCandidate = { suffix: string; simplified: boolean };
 
+/** The tones each shape suffix plays, as semitones above the root. */
+const SUFFIX_INTERVALS: Record<string, readonly number[]> = {
+  "": [0, 4, 7],
+  m: [0, 3, 7],
+  "7": [0, 4, 7, 10],
+  m7: [0, 3, 7, 10],
+  maj7: [0, 4, 7, 11],
+  sus2: [0, 2, 7],
+  sus4: [0, 5, 7],
+  "7sus4": [0, 5, 7, 10],
+  add9: [0, 2, 4, 7],
+  madd9: [0, 2, 3, 7],
+  "6": [0, 4, 7, 9],
+  m6: [0, 3, 7, 9],
+  "9": [0, 2, 4, 7, 10],
+  dim: [0, 3, 6],
+  dim7: [0, 3, 6, 9],
+  m7b5: [0, 3, 6, 10],
+  aug: [0, 4, 8],
+};
+
+const EXTENSION_INTERVALS: Record<string, number> = {
+  "6": 9,
+  add9: 2,
+  "9": 2,
+  "11": 5,
+  "13": 9,
+  b9: 1,
+  "#9": 3,
+  "#11": 6,
+  b13: 8,
+};
+
+/** Every tone the chord symbol asks for, as semitones above the root. */
+export function chordIntervals(parsed: ParsedChordSymbol): Set<number> {
+  const intervals = new Set(getChordCoreIntervals(parsed));
+  for (const extension of parsed.extensions) {
+    const interval = EXTENSION_INTERVALS[extension];
+    if (interval !== undefined) intervals.add(interval);
+  }
+  const body = parsed.body.toLowerCase();
+  const diminished =
+    parsed.baseQuality === "diminished" ||
+    parsed.baseQuality === "half-diminished";
+  if (!diminished && intervals.has(7)) {
+    if (/(b|-)5/.test(body)) {
+      intervals.delete(7);
+      intervals.add(6);
+    } else if (/aug|\+|#5/.test(body)) {
+      intervals.delete(7);
+      intervals.add(8);
+    }
+  }
+  return intervals;
+}
+
+/**
+ * Whether a shape suffix plays exactly the chord: every tone the symbol asks
+ * for (the perfect fifth may be left out) and nothing it does not.
+ */
+function isFaithful(suffix: string, wanted: ReadonlySet<number>) {
+  const plays = SUFFIX_INTERVALS[suffix];
+  if (!plays) return false;
+  const played = new Set(plays);
+  for (const interval of wanted) {
+    if (interval !== 7 && !played.has(interval)) return false;
+  }
+  return plays.every((interval) => wanted.has(interval));
+}
+
 /**
  * The shape suffixes that can stand for a chord, best first. The first is the
  * chord itself when Jazze has shapes for it; later ones drop extensions, so a
  * Cm9 can still be played as Cm7 or Cm.
  *
- * No shape here has a flattened fifth outside the diminished family, so for
- * C7b5 or Cmaj7b5 every candidate plays the natural fifth and is marked
- * simplified.
+ * `simplified` is decided by comparing tones, not by listing cases: a shape
+ * that misses a tone of the chord (Cmaj7 for Cmaj7(add9), C7 for C7b5) or
+ * adds one (Cdim7 for Cdim) is a simplification.
  */
 export function suffixCandidates(parsed: ParsedChordSymbol): SuffixCandidate[] {
-  const candidates = baseSuffixCandidates(parsed);
-  const diminished =
-    parsed.baseQuality === "diminished" ||
-    parsed.baseQuality === "half-diminished";
-  const flatFifth = !diminished && /(b|-)5/.test(parsed.body.toLowerCase());
-  return flatFifth
-    ? candidates.map((candidate) => ({ ...candidate, simplified: true }))
-    : candidates;
+  const wanted = chordIntervals(parsed);
+  return baseSuffixCandidates(parsed).map((candidate) => ({
+    suffix: candidate.suffix,
+    simplified: candidate.simplified || !isFaithful(candidate.suffix, wanted),
+  }));
 }
 
 function baseSuffixCandidates(parsed: ParsedChordSymbol): SuffixCandidate[] {

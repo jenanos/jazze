@@ -232,3 +232,32 @@ describe("altered fifths", () => {
     expect(shapeForChord("C7#5", 0)).toMatchObject({ shape: "Caug", simplified: true });
   });
 });
+
+describe("simplified is decided by tones", () => {
+  it.each([
+    ["Cmaj7(add9)", true],
+    ["C7(add9)", true],
+    ["Cmaj9", true],
+    ["C13", true],
+    ["C6/9", true],
+    ["Caug", false],
+    ["Cdim", false],
+    // An open C7 with a simplification penalty is still cheaper than a C9 barre.
+    ["C9", true],
+  ])("%s at capo 0 is simplified: %s", (chord, expected) => {
+    expect(shapeForChord(chord, 0)!.simplified).toBe(expected);
+  });
+
+  it("reads 6/9 as a chord, not a slash bass", () => {
+    const shape = shapeForChord("C6/9", 0)!;
+    expect(shape).toMatchObject({ simplified: true, droppedBass: null });
+    // Either open grip is a fair stand-in; neither plays both the 6 and the 9.
+    expect(["C6", "Cadd9"]).toContain(shape.shape);
+  });
+
+  it("keeps exact open shapes exact", () => {
+    for (const chord of ["E9", "Cadd9", "Emadd9", "Am6", "A7sus4", "Fmaj7", "Bdim7"]) {
+      expect(shapeForChord(chord, 0)?.simplified, chord).toBe(false);
+    }
+  });
+});
