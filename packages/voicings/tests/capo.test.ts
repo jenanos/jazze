@@ -2,10 +2,13 @@ import { describe, expect, it } from "vitest";
 
 import {
   chordsFromLines,
+  chordTokens,
+  mapChordTokens,
   normalizeCapoChord,
   planCapo,
   prettyChord,
   shapeForChord,
+  songChords,
 } from "../src/capo";
 
 describe("shapeForChord", () => {
@@ -157,5 +160,58 @@ describe("simplification order", () => {
   it("prefers the closer simplification even when it is a little harder", () => {
     // Dm7 has a small partial barre, but Fm9 at capo 3 should still be Dm7, not Dm.
     expect(shapeForChord("Fm9", 3)?.shape).toBe("Dm7");
+  });
+});
+
+describe("minus signs and separators", () => {
+  it("keeps C-7 as one minor chord but splits Am-F", () => {
+    expect(chordTokens("C-7 - F-7 | Bb7-Eb")).toEqual([
+      "C-7",
+      "F-7",
+      "Bb7",
+      "Eb",
+    ]);
+    expect(chordsFromLines(["Am-F - %"])).toEqual(["Am", "F", "F"]);
+    expect(shapeForChord("C-7", 0)?.shape).toBe("Cm7");
+  });
+
+  it("maps tokens and keeps every separator", () => {
+    expect(
+      mapChordTokens("4/4 C-7 - F | Am-G", (token) => `[${token}]`),
+    ).toBe("[4/4] [C-7] - [F] | [Am]-[G]");
+  });
+});
+
+describe("songChords", () => {
+  const sections = [
+    { id: "vers", chordLines: ["Bbm - Bbm"] },
+    { id: "bro", chordLines: ["Am - Am"] },
+    { id: "ubrukt", chordLines: ["Dm"] },
+  ];
+
+  it("weighs sections by how often the arrangement plays them", () => {
+    const { played, shown } = songChords(sections, ["vers", "vers", "vers", "bro"]);
+    expect(played.filter((chord) => chord === "Bbm")).toHaveLength(6);
+    expect(played).not.toContain("Dm");
+    expect(shown).toContain("Dm");
+
+    const plan = planCapo(played, { alsoShow: shown });
+    expect(plan.recommendedCapo).toBe(1);
+    // Dm gets a shape but does not count as a played chord.
+    expect(plan.options[1]!.shapes.map((shape) => shape.original)).toContain("Dm");
+    expect(plan.options[1]!.openCount + plan.options[1]!.barreCount).toBe(2);
+
+    // Without the arrangement the two sections weigh the same, and capo 0 wins.
+    expect(planCapo(songChords(sections.slice(0, 2)).played).recommendedCapo).toBe(0);
+  });
+
+  it("falls back to every section when the arrangement names none", () => {
+    expect(songChords(sections, ["finnes-ikke"]).played).toEqual([
+      "Bbm",
+      "Bbm",
+      "Am",
+      "Am",
+      "Dm",
+    ]);
   });
 });

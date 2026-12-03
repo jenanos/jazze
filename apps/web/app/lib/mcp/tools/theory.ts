@@ -18,6 +18,7 @@ import {
   chordsFromLines,
   DEFAULT_MAX_CAPO,
   getVoicingsForChord,
+  mapChordTokens,
   MAX_CAPO,
   planCapo,
   type CapoShape,
@@ -518,7 +519,7 @@ const suggestCapoTool = defineTool({
       .min(1)
       .max(300)
       .describe(
-        "Chord lines as in a song section, e.g. «Fm - B♭m - E♭ - A♭». Time signatures and % are understood. Send every row so chords played often weigh more.",
+        "Chord lines as in a song section, e.g. «Fm - B♭m - E♭ - A♭». Time signatures, % and C-7 for Cm7 are understood. Send the rows in play order, repeating sections as the arrangement does, so chords played often weigh more.",
       ),
     maxCapo: z
       .number()
@@ -582,7 +583,7 @@ const suggestCapoTool = defineTool({
       chosen.shapes.map((shape) => [shape.original, shape.shape]),
     );
     const shapeLines = chordLines.map((line) =>
-      line.replace(/[^|\s-]+/g, (token) => byOriginal.get(token) ?? token),
+      mapChordTokens(line, (token) => byOriginal.get(token) ?? token),
     );
 
     const options = [...plan.options]

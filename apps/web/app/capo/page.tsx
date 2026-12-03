@@ -4,9 +4,9 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import {
-  chordsFromLines,
   DEFAULT_MAX_CAPO,
   planCapo,
+  songChords,
   type CapoShape,
 } from "@repo/voicings";
 
@@ -96,14 +96,17 @@ function CapoView() {
 
   const savedCapo = isPaste ? null : (song?.capo ?? null);
 
-  const plan = useMemo(
-    () =>
-      planCapo(
-        chordsFromLines(sections.flatMap((section) => section.chordLines)),
-        { maxCapo: Math.max(DEFAULT_MAX_CAPO, savedCapo ?? 0) },
-      ),
-    [sections, savedCapo],
-  );
+  const plan = useMemo(() => {
+    // Score what is played (the arrangement); every shown chord gets a shape.
+    const { played, shown } = songChords(
+      sections,
+      isPaste ? [] : song?.arrangement,
+    );
+    return planCapo(played, {
+      maxCapo: Math.max(DEFAULT_MAX_CAPO, savedCapo ?? 0),
+      alsoShow: shown,
+    });
+  }, [sections, savedCapo, isPaste, song]);
 
   const capo = chosen[selectedId] ?? savedCapo ?? plan.recommendedCapo;
   const option = plan.options[capo] ?? plan.options[0]!;

@@ -1,4 +1,4 @@
-import { prettyChord, type CapoShape } from "@repo/voicings";
+import { chordTokens, prettyChord, type CapoShape } from "@repo/voicings";
 
 import { ChordDiagram } from "../../components/ChordDiagram";
 
@@ -77,7 +77,7 @@ export function ChartLines({
   return (
     <div className="flex flex-col gap-2">
       {lines.map((line, lineIndex) => {
-        const tokens = line.split(/[\s|-]+/).filter(Boolean);
+        const tokens = chordTokens(line);
         return (
           <div key={lineIndex} className="flex flex-wrap items-center gap-1.5">
             {tokens.map((token, tokenIndex) => {

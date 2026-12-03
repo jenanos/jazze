@@ -44,7 +44,7 @@ export function capoPromptText(hint?: string) {
     hint?.trim() ? `Om låten: ${hint.trim()}` : null,
     "1. Sjekk med list-songs om låten finnes fra før. Finnes den, bruk den og oppdater capo i stedet for å lage en ny.",
     "2. Les av akkordene nøyaktig slik de står i noten (klingende toner, f.eks. Fm, B♭m7, E♭/G). Ikke transponer dem og ikke skriv grepene inn i chordLines.",
-    "3. Kjør suggest-capo med alle akkordlinjene. Den gir anbefalt capo, grepet for hver akkord og hvilke capo-plasseringer som ellers fungerer.",
+    "3. Kjør suggest-capo med akkordlinjene i den rekkefølgen låten spilles, med gjentatte seksjoner gjentatt. Den gir anbefalt capo, grepet for hver akkord og hvilke capo-plasseringer som ellers fungerer.",
     "4. Opprett låten med create-song som i importer-lat (tittel, toneart, seksjoner, chordLines, degreeLines med analyze-chords, arrangement), og sett capo til anbefalt bånd. Har jeg sagt hvilken capo jeg vil bruke, bruk den.",
     "5. Oppsummer: capo-båndet, hver originalakkord → grep (f.eks. Fm → Em), og akkorder som fortsatt krever barré eller er forenklet. Nevn et alternativt capo-bånd hvis det er nesten like godt.",
   ]

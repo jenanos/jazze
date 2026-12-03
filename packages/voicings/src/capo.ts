@@ -40,13 +40,13 @@ export type CapoOption = {
   capo: number;
   /** Average cost per chord played, plus a little per capo fret. Lower is better. */
   score: number;
-  /** Distinct chords that need no full barre at this capo. */
+  /** Distinct chords played that need no full barre at this capo. */
   openCount: number;
-  /** Distinct chords that need a barre or movable shape at this capo. */
+  /** Distinct chords played that need a barre or movable shape at this capo. */
   barreCount: number;
   /** Share of all chords played (with repeats) that need no full barre, 0–1. */
   openShare: number;
-  /** One entry per distinct chord, in order of first appearance. */
+  /** One entry per distinct chord (alsoShow included), in order of first appearance. */
   shapes: CapoShape[];
 };
 
@@ -430,15 +430,52 @@ function isTimeSignature(token: string) {
 }
 
 /**
- * Every chord played in chart lines, with repeats, the way the chart view
- * reads them: tokens split on spaces, «-» and «|», time signatures skipped,
- * and «%» repeating the previous chord.
+ * A hyphen separates chords when another chord (or %) follows it, as in
+ * «Am-F» or «C - G». Anywhere else it is a minus sign, as in «C-7» (Cm7).
+ */
+const SEPARATOR_HYPHEN = /-(?=[A-G%])/;
+const SEPARATOR_HYPHEN_KEPT = /(-(?=[A-G%]))/;
+
+function isSeparator(part: string) {
+  return /^-*$/.test(part);
+}
+
+/**
+ * The tokens of a chart line: chords, «%» and time signatures. Splits on
+ * spaces, «|» and separating hyphens, but keeps minus signs inside chords.
+ */
+export function chordTokens(line: string): string[] {
+  return line
+    .split(/[\s|]+/)
+    .flatMap((word) => word.split(SEPARATOR_HYPHEN))
+    .filter((token) => !isSeparator(token));
+}
+
+/**
+ * Replaces every token of a chart line through `replace`, keeping spaces,
+ * «|» and separating hyphens exactly as they were.
+ */
+export function mapChordTokens(
+  line: string,
+  replace: (token: string) => string,
+): string {
+  return line.replace(/[^\s|]+/g, (word) =>
+    word
+      .split(SEPARATOR_HYPHEN_KEPT)
+      .map((part) => (isSeparator(part) ? part : replace(part)))
+      .join(""),
+  );
+}
+
+/**
+ * Every chord played in chart lines, with repeats: tokens as `chordTokens`
+ * reads them, time signatures skipped, and «%» repeating the previous chord.
  */
 export function chordsFromLines(lines: readonly string[]): string[] {
   const chords: string[] = [];
   let previous: string | undefined;
   for (const line of lines) {
-    for (const token of line.split(/[\s|-]+/).filter(Boolean)) {
+    for (const token of chordTokens(line)) {
       if (isTimeSignature(token)) continue;
       const chord = token === "%" ? previous : token;
       if (!chord) continue;
@@ -449,11 +486,34 @@ export function chordsFromLines(lines: readonly string[]): string[] {
   return chords;
 }
 
+/**
+ * The chords of a song for capo planning. `played` follows the arrangement,
+ * so a section played three times counts three times; it falls back to every
+ * section once when there is no (usable) arrangement. `shown` is every chord
+ * in the sections, which all need shapes because the chart shows them.
+ */
+export function songChords(
+  sections: ReadonlyArray<{ id: string; chordLines: readonly string[] }>,
+  arrangement: readonly string[] = [],
+): { played: string[]; shown: string[] } {
+  const byId = new Map(sections.map((section) => [section.id, section]));
+  const shown = chordsFromLines(sections.flatMap((s) => s.chordLines));
+  const played = chordsFromLines(
+    arrangement.flatMap((id) => byId.get(id)?.chordLines ?? []),
+  );
+  return { played: played.length > 0 ? played : shown, shown };
+}
+
 // ── Planning ──────────────────────────────────────────────
 
 export type CapoPlanOptions = {
   /** Highest capo fret to consider. Default 9, at most 12. */
   maxCapo?: number;
+  /**
+   * Chords that are shown but not played, e.g. in a section the arrangement
+   * leaves out. They get shapes but do not count in the scores.
+   */
+  alsoShow?: readonly string[];
 };
 
 /**
@@ -472,21 +532,24 @@ export function planCapo(
 
   const counts = new Map<string, number>();
   const unrecognized = new Set<string>();
-  for (const chord of chords) {
+  const add = (chord: string, weight: number) => {
     const symbol = chord.trim();
-    if (!symbol) continue;
+    if (!symbol) return;
     if (!parseChordSymbol(normalizeCapoChord(symbol))) {
       unrecognized.add(symbol);
-      continue;
+      return;
     }
-    counts.set(symbol, (counts.get(symbol) ?? 0) + 1);
-  }
+    counts.set(symbol, (counts.get(symbol) ?? 0) + weight);
+  };
+  for (const chord of chords) add(chord, 1);
+  for (const chord of options.alsoShow ?? []) add(chord, 0);
 
   const total = [...counts.values()].reduce((sum, count) => sum + count, 0);
   const result: CapoOption[] = [];
 
   for (let capo = 0; capo <= maxCapo; capo += 1) {
     const shapes: CapoShape[] = [];
+    const played: CapoShape[] = [];
     let cost = 0;
     let openWeight = 0;
 
@@ -497,6 +560,7 @@ export function planCapo(
         continue;
       }
       shapes.push(shape);
+      if (count > 0) played.push(shape);
       cost += shape.cost * count;
       if (shape.kind !== "barre") openWeight += count;
     }
@@ -505,8 +569,8 @@ export function planCapo(
     result.push({
       capo,
       score: Math.round((average + capo * CAPO_FRET_COST) * 1000) / 1000,
-      openCount: shapes.filter((shape) => shape.kind !== "barre").length,
-      barreCount: shapes.filter((shape) => shape.kind === "barre").length,
+      openCount: played.filter((shape) => shape.kind !== "barre").length,
+      barreCount: played.filter((shape) => shape.kind === "barre").length,
       openShare: total > 0 ? Math.round((openWeight / total) * 1000) / 1000 : 1,
       shapes,
     });

@@ -68,6 +68,17 @@ describe("suggest-capo", () => {
     expect(result.shapes.map((shape) => shape.shape)).toEqual(["Dm", "Gm"]);
   });
 
+  it("reads C-7 as a minor chord and keeps separators in shapeLines", async () => {
+    const result = await call({ chordLines: ["C-7 - F-7 | Am-G"], capo: 0 });
+    expect(result.shapes.map((shape) => shape.shape)).toEqual([
+      "Cm7",
+      "Fm7",
+      "Am",
+      "G",
+    ]);
+    expect(result.shapeLines).toEqual(["Cm7 - Fm7 | Am-G"]);
+  });
+
   it("reports tokens that are not chords", async () => {
     const result = await call({ chordLines: ["C - N.C. - G"] });
     expect(result.unrecognized).toEqual(["N.C."]);
