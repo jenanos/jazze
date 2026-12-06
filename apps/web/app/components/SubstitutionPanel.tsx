@@ -44,7 +44,7 @@ export function SubstitutionPanel({ substitutions, onSelect }: SubstitutionPanel
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3 sm:space-y-4">
       {/* Filters */}
       <div className="flex flex-wrap gap-2">
         {(Object.entries(CATEGORIES) as [CategoryKey, string][]).map(([key, label]) => {
@@ -65,13 +65,13 @@ export function SubstitutionPanel({ substitutions, onSelect }: SubstitutionPanel
       </div>
 
       {/* List */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-2 sm:gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {filtered.length === 0 ? (
           <p className="col-span-full text-sm text-muted-foreground">Ingen resultater med valgte filtre.</p>
         ) : (
           filtered.map((item, idx) => (
             <button
-              className="flex flex-col justify-between rounded-xl border border-border bg-card p-4 text-sm text-foreground shadow-sm transition-all hover:border-primary/40 hover:bg-muted text-left"
+              className="flex flex-col justify-between rounded-xl border border-border bg-card p-3 sm:p-4 text-sm text-foreground shadow-sm transition-all hover:border-primary/40 hover:bg-muted text-left"
               key={`${item.substituteSymbol}-${idx}`}
               onClick={() => onSelect?.(item)}
             >

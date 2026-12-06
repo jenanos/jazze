@@ -201,14 +201,14 @@ export function LickEditorPage({ lickId }: LickEditorPageProps) {
   }
 
   return (
-    <main className="h-full overflow-y-auto bg-background p-4 md:p-6">
-      <div className="mx-auto max-w-7xl space-y-5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
+    <main className="h-full overflow-y-auto bg-background p-3 md:p-6">
+      <div className="mx-auto max-w-7xl space-y-4 md:space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 md:items-start">
           <div>
-            <h1 className="text-2xl font-semibold text-foreground">
+            <h1 className="text-xl font-semibold text-foreground md:text-2xl">
               {mode === "edit" ? "Rediger lick" : "Legg til lick"}
             </h1>
-            <p className="text-sm text-muted-foreground">
+            <p className="hidden text-sm text-muted-foreground md:block">
               WYSIWYG tab-editor med live preview.
             </p>
           </div>
@@ -228,8 +228,8 @@ export function LickEditorPage({ lickId }: LickEditorPageProps) {
           </div>
         )}
 
-        <div className="grid gap-4 xl:grid-cols-[minmax(320px,0.8fr)_minmax(420px,1.2fr)]">
-          <section className="space-y-4 rounded-md border border-border bg-card/50 p-4">
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(320px,0.8fr)_minmax(420px,1.2fr)]">
+          <section className="min-w-0 space-y-4 rounded-md border border-border bg-card/50 p-3 md:p-4">
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="space-y-1 text-sm">
                 <span className="text-muted-foreground">Tittel</span>
@@ -327,7 +327,7 @@ export function LickEditorPage({ lickId }: LickEditorPageProps) {
             </p>
           </section>
 
-          <section className="space-y-4">
+          <section className="min-w-0 space-y-4">
             <div>
               <h2 className="text-sm font-semibold text-foreground">
                 Tabulatur

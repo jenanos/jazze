@@ -41,7 +41,7 @@ export function SectionItem({ section, songKey, hideRepeats, showAsPercent, onUp
     return (
         <>
             <div
-                className={`group relative min-w-[18rem] w-fit rounded-lg border border-border shadow-sm transition-shadow hover:shadow-md ${getSectionColorClass(section.label)} p-2 md:p-3`}
+                className={`group relative w-full md:w-fit md:min-w-[18rem] rounded-lg border border-border shadow-sm transition-shadow hover:shadow-md ${getSectionColorClass(section.label)} p-2 md:p-3`}
             >
                 <div className="flex flex-col gap-1.5 md:gap-3 md:flex-row md:items-start md:gap-4">
                     {/* Left side: Label and controls */}

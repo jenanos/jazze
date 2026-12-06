@@ -37,8 +37,9 @@ export function Fretboard({
   const rootTone = chordTones[0] !== undefined ? chordTones[0] % 12 : undefined;
 
   return (
-    <div className="overflow-x-auto rounded-xl border border-border bg-card p-4 shadow-sm">
-      <div className="grid grid-cols-[40px_repeat(13,minmax(32px,1fr))] gap-1 text-xs text-muted-foreground">
+    <div className="overflow-x-auto rounded-xl border border-border bg-card p-2 shadow-sm sm:p-4">
+      {/* Phones get narrower frets so all 13 fit without sideways scrolling. */}
+      <div className="grid grid-cols-[18px_repeat(13,minmax(20px,1fr))] gap-0.5 text-[10px] text-muted-foreground sm:grid-cols-[40px_repeat(13,minmax(32px,1fr))] sm:gap-1 sm:text-xs">
         <div />
         {FRETS.map((fret) => (
           <div className="text-center select-none" key={`fret-${fret}`}>
@@ -68,7 +69,7 @@ export function Fretboard({
                 // Layer 1: Chord Tones (Strongest)
                 content = (
                   <span
-                    className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-[10px] font-bold text-primary-foreground shadow-sm transition-transform hover:scale-110 ${isRoot ? "bg-primary ring-2 ring-primary/40" : "bg-accent"
+                    className={`inline-flex h-5 w-5 items-center justify-center rounded-full text-[9px] font-bold text-primary-foreground sm:h-6 sm:w-6 sm:text-[10px] shadow-sm transition-transform hover:scale-110 ${isRoot ? "bg-primary ring-2 ring-primary/40" : "bg-accent"
                       }`}
                   >
                     {noteName(pitchClass, useFlats)}
@@ -77,7 +78,7 @@ export function Fretboard({
               } else if (isOutside) {
                 // Layer 2: Outside (Overlay but NOT in harmony scale) - "Blue note" etc
                 content = (
-                  <span className="inline-flex h-6 w-6 items-center justify-center rounded-full border-2 border-destructive/60 bg-destructive/20 text-[10px] font-bold text-white">
+                  <span className="inline-flex h-5 w-5 items-center justify-center rounded-full border-2 border-destructive/60 bg-destructive/20 text-[9px] sm:h-6 sm:w-6 sm:text-[10px] font-bold text-white">
                     {noteName(pitchClass, useFlats)}
                   </span>
                 );
@@ -86,7 +87,7 @@ export function Fretboard({
                 // If it's overlay BUT NOT outside, it's inside the harmony too (usually), or just valid overlay.
                 // We show these significantly.
                 content = (
-                  <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-secondary ring-1 ring-white/40 text-[10px] font-bold text-white">
+                  <span className="inline-flex h-[18px] w-[18px] items-center justify-center rounded-full bg-secondary ring-1 ring-white/40 text-[9px] sm:h-5 sm:w-5 sm:text-[10px] font-bold text-white">
                     {noteName(pitchClass, useFlats)}
                   </span>
                 );
@@ -99,7 +100,7 @@ export function Fretboard({
 
               return (
                 <div
-                  className="relative flex h-8 items-center justify-center rounded-md border border-border bg-muted/40"
+                  className="relative flex h-7 items-center justify-center rounded border border-border bg-muted/40 sm:h-8 sm:rounded-md"
                   key={`cell-${string.name}-${fret}`}
                 >
                   {content}

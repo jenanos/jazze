@@ -8,6 +8,15 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       {
+        // The service worker must never be served from the HTTP cache, or a
+        // fix to it could take a day to reach installed apps.
+        source: "/sw.js",
+        headers: [
+          { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" },
+          { key: "Content-Type", value: "application/javascript; charset=utf-8" },
+        ],
+      },
+      {
         // The OAuth consent screen is the one page where a click grants a
         // third party access, so it must never be framed or cached, and it
         // must not leak the request context through a referrer.

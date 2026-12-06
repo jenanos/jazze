@@ -21,7 +21,7 @@ export function CapoPicker({
 }: CapoPickerProps) {
   return (
     <div
-      className="grid grid-cols-5 gap-1.5 sm:flex sm:flex-wrap sm:gap-2"
+      className="-mx-3 flex gap-1.5 overflow-x-auto px-3 pb-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:gap-2 sm:overflow-visible sm:px-0 sm:pb-0"
       role="radiogroup"
       aria-label="Capo"
     >
@@ -35,7 +35,7 @@ export function CapoPicker({
             role="radio"
             aria-checked={isSelected}
             onClick={() => onSelect(option.capo)}
-            className={`flex flex-col items-center gap-0.5 rounded-lg px-1 py-1.5 text-[11px] ring-1 transition sm:min-w-[4.5rem] sm:px-3 sm:py-2 sm:text-xs ${
+            className={`flex min-w-[3.75rem] shrink-0 flex-col items-center gap-0.5 rounded-lg px-1 py-1.5 text-[11px] ring-1 transition sm:min-w-[4.5rem] sm:px-3 sm:py-2 sm:text-xs ${
               isSelected
                 ? "bg-primary text-primary-foreground ring-primary"
                 : "bg-card text-foreground ring-border/60 hover:ring-primary/60"

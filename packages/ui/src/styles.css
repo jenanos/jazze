@@ -3,3 +3,8 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @import "@repo/tailwind-config";
+
+/* Apps reach this package through node_modules, which Tailwind's automatic
+   source detection skips. Scan the components here so classes used only
+   inside the package (e.g. the drawer's positioning) are generated. */
+@source "./";

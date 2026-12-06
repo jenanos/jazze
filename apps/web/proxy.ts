@@ -13,9 +13,15 @@ const PUBLIC_PATHS = ["/login", "/login/verify", "/api/auth"];
 const MCP_PUBLIC_PATHS = ["/api/oauth/", "/.well-known/"];
 const EXACT_PUBLIC_PATHS = ["/api/mcp"];
 
+// The PWA shell. Browsers fetch the manifest without cookies, and the service
+// worker script and its offline page must load even when the session has run
+// out, so these are served to everyone. None of them hold user data.
+const PWA_PUBLIC_PATHS = ["/manifest.webmanifest", "/sw.js", "/offline.html"];
+
 export function isPublicPathname(pathname: string) {
   return (
     EXACT_PUBLIC_PATHS.includes(pathname) ||
+    PWA_PUBLIC_PATHS.includes(pathname) ||
     PUBLIC_PATHS.some((path) => pathname.startsWith(path)) ||
     MCP_PUBLIC_PATHS.some((path) => pathname.startsWith(path))
   );

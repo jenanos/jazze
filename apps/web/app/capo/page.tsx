@@ -21,6 +21,9 @@ import {
 
 const PASTE_ID = "__paste__";
 
+const CAPO_INTRO =
+  "Spill låter i vanskelige tonearter med åpne grep. Akkordene står som i noten; under hver ser du grepet du tar med capo. Be Claude eller ChatGPT om å lese en note med MCP-prompten «capo-fra-note», eller lim inn akkorder selv.";
+
 export default function CapoPage() {
   return (
     <Suspense fallback={<Loading />}>
@@ -184,12 +187,11 @@ function CapoView() {
   return (
     <div className="mx-auto w-full max-w-[1400px] space-y-4 p-3 md:p-6">
       <header className="space-y-1">
-        <h1 className="text-2xl font-bold text-foreground">Capo</h1>
-        <p className="max-w-3xl text-sm text-muted-foreground">
-          Spill låter i vanskelige tonearter med åpne grep. Akkordene står som
-          i noten; under hver ser du grepet du tar med capo. Be Claude eller
-          ChatGPT om å lese en note med MCP-prompten «capo-fra-note», eller
-          lim inn akkorder selv.
+        <h1 className="sr-only text-2xl font-bold text-foreground md:not-sr-only">
+          Capo
+        </h1>
+        <p className="hidden max-w-3xl text-sm text-muted-foreground md:block">
+          {CAPO_INTRO}
         </p>
       </header>
 
@@ -215,7 +217,7 @@ function CapoView() {
         {song ? (
           <Link
             href="/charts"
-            className="text-sm text-muted-foreground hover:text-primary hover:underline"
+            className="hidden text-sm text-muted-foreground hover:text-primary hover:underline sm:inline"
           >
             Rediger akkordene i Blekker
           </Link>
@@ -350,6 +352,12 @@ function CapoView() {
                   .join(" → ")}
               </p>
             ) : null}
+            <details className="rounded-lg bg-card/70 px-3 py-2 text-xs text-muted-foreground ring-1 ring-border/60 md:hidden">
+              <summary className="cursor-pointer py-1 font-medium text-foreground">
+                Om capo-siden
+              </summary>
+              <p className="pb-1 pt-1">{CAPO_INTRO}</p>
+            </details>
             <p className="text-xs text-muted-foreground">
               <sup className="text-amber-500">*</sup> Grepet er forenklet, eller
               bassen i en skråstrekakkord er utelatt. Hold pekeren over en
