@@ -11,6 +11,10 @@ const PUBLIC_PATHS = ["/login", "/login/verify", "/api/auth"];
 // The trailing slash on "/api/oauth/" matters: `startsWith` would otherwise
 // also match an unrelated path such as "/api/oauthfoo".
 const MCP_PUBLIC_PATHS = ["/api/oauth/", "/.well-known/"];
+
+// Upload links authenticate with the token in the path (ADR 0004), so that
+// Claude Code or an assistant's sandbox can upload with curl and no cookie.
+const TOKEN_PUBLIC_PATHS = ["/api/upload-links/"];
 const EXACT_PUBLIC_PATHS = ["/api/mcp"];
 
 // The PWA shell. Browsers fetch the manifest without cookies, and the service
@@ -23,7 +27,8 @@ export function isPublicPathname(pathname: string) {
     EXACT_PUBLIC_PATHS.includes(pathname) ||
     PWA_PUBLIC_PATHS.includes(pathname) ||
     PUBLIC_PATHS.some((path) => pathname.startsWith(path)) ||
-    MCP_PUBLIC_PATHS.some((path) => pathname.startsWith(path))
+    MCP_PUBLIC_PATHS.some((path) => pathname.startsWith(path)) ||
+    TOKEN_PUBLIC_PATHS.some((path) => pathname.startsWith(path))
   );
 }
 

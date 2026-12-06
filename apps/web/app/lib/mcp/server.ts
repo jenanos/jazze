@@ -30,6 +30,10 @@ Songs (chord charts):
 - Degrees are computed by the app, not stored; analyze-chords shows them.
 - Change one section with update-song-section, add with add-song-sections, and change order or metadata with update-song. Changing the key does not move the chords; use transpose-chords if the user wants the song in another key.
 
+Original files:
+- The sheet music a song was transcribed from (PDF or image) is kept with the song, unchanged, and listed in get-song's files. When you transcribe a file you can read locally (Claude Code), upload it after create-song: create-song-file-upload-link gives a URL, then «curl -sS -F file=@"<path>" <uploadUrl>». In a chat without file access, tell the user to upload it on the song in Jazze.
+- One file per song is normal. A PDF with two songs should be split first.
+
 Capo (open shapes):
 - The user prefers open chords and uses a capo for keys with flats and sharps. A song's capo is the fret they play it with; chords stay as written in the sheet music (sounding pitch), and the app's capo page shows each chord next to the shape to play (Fm with capo 1 is an Em shape).
 - When the user shares sheet music to play with a capo, store the chords as written, run suggest-capo on the bars in play order, and save the recommended fret (or the one the user chooses) as capo with create-song or update-song. Never write the shapes into bars. The capo-fra-note prompt describes the whole job.

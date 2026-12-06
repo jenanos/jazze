@@ -26,6 +26,7 @@ import {
   type Visibility,
 } from "../access";
 import type { ApplicationContext } from "../context";
+import { deleteUnreferencedBlobs } from "../files/service";
 import { ApplicationError } from "../errors";
 import {
   assertNotStale,
@@ -782,7 +783,7 @@ export async function deleteSong(
   context: ApplicationContext,
   songId: string,
 ): Promise<void> {
-  await prisma.$transaction(async (tx) => {
+  const fileHashes = await prisma.$transaction(async (tx) => {
     const song = await tx.song.findFirst({
       where: { AND: [{ id: songId }, visibleWhere(context)] },
       select: { id: true, userId: true, visibility: true, groupId: true },
@@ -795,8 +796,16 @@ export async function deleteSong(
       throw new ApplicationError("FORBIDDEN", "Bare eieren kan slette låten.");
     }
 
+    const files = await tx.songFile.findMany({
+      where: { songId: song.id },
+      select: { sha256: true },
+    });
     await guardedWrite(() =>
       tx.song.delete({ where: { id: song.id, ...ownerWhere(context) } }),
     );
+    return files.map((file) => file.sha256);
   });
+
+  // The rows went with the song; the files go once nothing else uses them.
+  await deleteUnreferencedBlobs(fileHashes);
 }

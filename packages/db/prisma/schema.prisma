@@ -31,6 +31,9 @@ model User {
   mcpGrants                McpOAuthGrant[]
   mcpAuditEvents           McpAuditEvent[]
 
+  songFilesUploaded   SongFile[]
+  songFileUploadLinks SongFileUploadLink[]
+
   @@map("users")
 }
 
@@ -106,27 +109,29 @@ model GroupMember {
 // ─── Songs ──────────────────────────────────────────────────────
 
 model Song {
-  id          String    @id
-  title       String
-  artist      String?
-  key         String?
+  id              String               @id
+  title           String
+  artist          String?
+  key             String?
   /// Capo fret the guitarist plays the song with; null means no capo chosen.
   /// Chords stay as written (sounding pitch); the capo page shows the shapes.
-  capo        Int?
+  capo            Int?
   /// Beats per minute, as on the sheet (♩ = 102); null when not given.
-  tempo         Int?
+  tempo           Int?
   /// The song's time signature, e.g. "4/4"; null means 4/4. A bar can change it.
-  timeSignature String?   @map("time_signature")
-  notes       String?
+  timeSignature   String?              @map("time_signature")
+  notes           String?
   /// Play order: [{ "section": "<section id>", "note"?: "2. runde kick og gitar" }].
   /// A section can appear several times. See docs/decisions/0003.
-  arrangement Json      @default("[]")
-  visibility  String    @default("private") // "private" | "group" | "shared"
-  userId      String?   @map("user_id")
-  groupId     String?   @map("group_id")
-  createdAt   DateTime  @default(now()) @map("created_at")
-  updatedAt   DateTime  @updatedAt @map("updated_at")
-  sections    Section[]
+  arrangement     Json                 @default("[]")
+  visibility      String               @default("private") // "private" | "group" | "shared"
+  userId          String?              @map("user_id")
+  groupId         String?              @map("group_id")
+  createdAt       DateTime             @default(now()) @map("created_at")
+  updatedAt       DateTime             @updatedAt @map("updated_at")
+  sections        Section[]
+  files           SongFile[]
+  fileUploadLinks SongFileUploadLink[]
 
   user  User?  @relation(fields: [userId], references: [id])
   group Group? @relation(fields: [groupId], references: [id])
@@ -152,6 +157,54 @@ model Section {
 
   @@index([songId, orderIndex])
   @@map("sections")
+}
+
+// ─── Original files (docs/decisions/0004-originalfiler-pa-volum.md) ───
+
+/// A sheet-music file (PDF or image) as uploaded, attached to a song. The
+/// bytes are a file named by its SHA-256 in JAZZE_FILES_DIR, never in the
+/// database, and are never changed after upload.
+model SongFile {
+  id           String   @id @default(uuid())
+  songId       String   @map("song_id")
+  sha256       String   @db.Char(64)
+  /// The name it had on the uploader's machine, for display and download.
+  fileName     String   @map("file_name") @db.VarChar(255)
+  /// Detected from the bytes, never taken from the client.
+  mimeType     String   @map("mime_type") @db.VarChar(100)
+  size         Int
+  /// "web" or "upload_link".
+  source       String   @db.VarChar(20)
+  uploadedById String?  @map("uploaded_by_id")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  song       Song  @relation(fields: [songId], references: [id], onDelete: Cascade)
+  uploadedBy User? @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+
+  @@unique([songId, sha256])
+  @@index([sha256])
+  @@map("song_files")
+}
+
+/// A short-lived link to upload files to one song without a session, e.g.
+/// with curl from Claude Code. The token is the credential; only its hash is
+/// stored.
+model SongFileUploadLink {
+  id          String   @id @default(uuid())
+  tokenHash   String   @unique @map("token_hash") @db.Char(64)
+  songId      String   @map("song_id")
+  createdById String   @map("created_by_id")
+  clientId    String?  @map("client_id") @db.VarChar(512)
+  maxFiles    Int      @map("max_files")
+  usedCount   Int      @default(0) @map("used_count")
+  expiresAt   DateTime @map("expires_at")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  song      Song @relation(fields: [songId], references: [id], onDelete: Cascade)
+  createdBy User @relation(fields: [createdById], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+  @@map("song_file_upload_links")
 }
 
 // ─── Licks ──────────────────────────────────────────────────────

@@ -21,4 +21,11 @@ describe("isPublicPathname", () => {
     expect(isPublicPathname("/charts")).toBe(false);
     expect(isPublicPathname("/api/songs")).toBe(false);
   });
+
+  it("lets upload links through: the token in the path is the credential", () => {
+    expect(isPublicPathname("/api/upload-links/abc")).toBe(true);
+    expect(isPublicPathname("/api/upload-linksx")).toBe(false);
+    expect(isPublicPathname("/api/song-files/abc")).toBe(false);
+    expect(isPublicPathname("/api/songs/abc/files")).toBe(false);
+  });
 });

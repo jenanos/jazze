@@ -51,6 +51,16 @@ export type SongDetail = SongSummary & {
   arrangement: ArrangementEntry[];
   sections: SongSection[];
   hasOriginal: boolean;
+  /** Original sheet-music files (ADR 0004), oldest first. */
+  files: SongFileInfo[];
+};
+
+export type SongFileInfo = {
+  id: string;
+  fileName: string;
+  mimeType: string;
+  size: number;
+  createdAt: Date;
 };
 
 export type SongListFilter = {
@@ -191,6 +201,16 @@ export async function getSong(
         orderBy: [{ orderIndex: "asc" }, { id: "asc" }],
         select: sectionSelect,
       },
+      files: {
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        select: {
+          id: true,
+          fileName: true,
+          mimeType: true,
+          size: true,
+          createdAt: true,
+        },
+      },
     },
   });
 
@@ -210,6 +230,7 @@ export async function getSong(
     arrangement: readArrangement(row.arrangement),
     sections: row.sections.map((section) => toSection(row.id, section)),
     hasOriginal,
+    files: row.files,
   };
 }
 

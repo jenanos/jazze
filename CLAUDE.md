@@ -75,7 +75,9 @@ Voicings stored as `{ [chordSymbol]: Array<{ name, frets }> }` in `index.ts`. Fr
 
 ### Database models (Prisma)
 
-Song, Section, OriginalSong, OriginalSection, SavedProgression
+Song, Section, OriginalSong, OriginalSection, SavedProgression, SongFile, SongFileUploadLink
+
+Original sheet-music files (PDF, images) are `SongFile` rows; the bytes are on disk in `JAZZE_FILES_DIR`, named by SHA-256 (`apps/web/app/lib/application/files/`, ADR `docs/decisions/0004-originalfiler-pa-volum.md`). Access follows the song. MCP uploads go through short-lived upload links (`create-song-file-upload-link`, then curl to `/api/upload-links/:token`).
 
 A section's bars are `Section.chart` (JSON, read with `readSectionChart` from `@repo/db`, which falls back to the legacy `chordLines` for sections saved before bars). `Song.arrangement` is JSON: `[{ section, note? }]`.
 

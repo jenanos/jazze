@@ -16,6 +16,8 @@ import {
   paginationInputSchema,
   resolvePageRequest,
 } from "../pagination";
+import { mcpConfig } from "../config";
+import { songFileUrl } from "../../files/http";
 import { toolSuccess } from "../result";
 import { defineTool, READ_ONLY_ANNOTATIONS } from "./define";
 import {
@@ -104,7 +106,28 @@ export const songDetailShape = {
   hasOriginal: z
     .boolean()
     .describe("An original version is stored; get-original-song returns it."),
+  files: z
+    .array(
+      z.object({
+        id: z.string(),
+        fileName: z.string(),
+        mimeType: z.string(),
+        size: z.number().int().describe("Bytes."),
+        createdAt: timestampSchema,
+        url: z
+          .string()
+          .describe("Opens the file in Jazze for a signed-in user."),
+      }),
+    )
+    .describe(
+      "Original sheet-music files (PDF, images) stored with the song. Add one with create-song-file-upload-link.",
+    ),
 };
+
+function fileUrl(fileId: string) {
+  const path = songFileUrl(fileId);
+  return mcpConfig.enabled ? `${mcpConfig.issuer}${path}` : path;
+}
 
 export function serializeSection(
   section: SongSection,
@@ -150,6 +173,14 @@ export function serializeSongDetail(song: SongDetail) {
       serializeSection(section, song.timeSignature),
     ),
     hasOriginal: song.hasOriginal,
+    files: song.files.map((file) => ({
+      id: file.id,
+      fileName: file.fileName,
+      mimeType: file.mimeType,
+      size: file.size,
+      createdAt: timestamp(file.createdAt),
+      url: fileUrl(file.id),
+    })),
   };
 }
 
@@ -160,7 +191,11 @@ export function songSummaryText(song: SongDetail) {
       sum + section.chart.rows.reduce((count, row) => count + row.length, 0),
     0,
   );
-  return `«${song.title}»${song.artist ? ` (${song.artist})` : ""}${song.key ? ` i ${song.key}` : ""}${song.tempo ? `, ♩=${song.tempo}` : ""}${song.capo ? `, capo ${song.capo}` : ""}: ${song.sections.length} ${sections} med ${bars} takter, arrangement med ${song.arrangement.length} deler.`;
+  const files =
+    song.files.length > 0
+      ? ` ${song.files.length} originalfil${song.files.length === 1 ? "" : "er"}.`
+      : " Ingen originalfil.";
+  return `«${song.title}»${song.artist ? ` (${song.artist})` : ""}${song.key ? ` i ${song.key}` : ""}${song.tempo ? `, ♩=${song.tempo}` : ""}${song.capo ? `, capo ${song.capo}` : ""}: ${song.sections.length} ${sections} med ${bars} takter, arrangement med ${song.arrangement.length} deler.${files}`;
 }
 
 const listSongsTool = defineTool({

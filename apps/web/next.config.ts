@@ -5,6 +5,13 @@ const nextConfig: NextConfig = {
   typescript: {
     ignoreBuildErrors: true,
   },
+  experimental: {
+    // Requests pass through the proxy, which buffers the body and cuts it off
+    // at 10 MB by default. Original files are up to 50 MB, and one request
+    // may carry up to 100 MB (ADR 0004, app/lib/files/http.ts), plus room
+    // for the multipart framing so that check, not the proxy, answers.
+    proxyClientMaxBodySize: "110mb",
+  },
   async headers() {
     return [
       {

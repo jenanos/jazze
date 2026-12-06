@@ -5,6 +5,7 @@ import { Song, Section, type ArrangementEntry } from "../data";
 import type { ChartChordRef } from "./ChordDisplay";
 import { Timeline } from "./Timeline";
 import { SectionList } from "./SectionList";
+import { SongFiles } from "./SongFiles";
 import {
   suggestSubstitutions,
   buildDiatonicChords,
@@ -967,6 +968,8 @@ export function SongView({
               onDelete={isEditable ? deleteSection : undefined}
               onChordClick={isReadonly ? undefined : handleChordClick}
             />
+
+            <SongFiles songId={song.id} canEdit={canEdit} />
           </div>
         </div>
 

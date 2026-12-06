@@ -1,3 +1,5 @@
+import { sweepUnreferencedBlobs } from "../application/files/service";
+import { deleteExpiredUploadLinks } from "../application/files/upload-links";
 import { deleteExpiredAuditEvents } from "./audit";
 import { mcpConfig, type McpConfig } from "./config";
 import { createOAuthTokenRepository } from "./oauth/repository";
@@ -20,6 +22,10 @@ export type McpCleanupResult = {
     >
   > | null;
   auditEvents: number;
+  /** Expired song-file upload links (ADR 0004). */
+  uploadLinks: number;
+  /** Files on disk no song file points at any more. */
+  unreferencedFiles: number;
 };
 
 export async function runMcpCleanup(
@@ -42,7 +48,9 @@ export async function runMcpCleanup(
   }
 
   const auditEvents = await deleteExpiredAuditEvents(now);
-  return { oauth, auditEvents };
+  const uploadLinks = await deleteExpiredUploadLinks(now);
+  const unreferencedFiles = await sweepUnreferencedBlobs(undefined, now);
+  return { oauth, auditEvents, uploadLinks, unreferencedFiles };
 }
 
 const scheduleKey = Symbol.for("jazze.mcp-cleanup");

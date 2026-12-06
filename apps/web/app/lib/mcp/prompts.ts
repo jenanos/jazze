@@ -14,6 +14,7 @@ import { sessionHasScope, type McpSession } from "./auth/session";
 export function registerPrompts(server: McpServer, session: McpSession) {
   if (sessionHasScope(session, "songs:write")) {
     registerSongImportPrompt(server);
+    registerFolderImportPrompt(server);
     registerCapoPrompt(server);
   }
   if (sessionHasScope(session, "licks:write")) {
@@ -32,10 +33,23 @@ export function songImportPromptText(hint?: string) {
     "5. Definer hver ulike seksjon én gang og bygg arrangement som rekkefølgen de spilles i, med samme seksjons-id flere ganger der en seksjon gjentas. Løs opp D.S., D.C. og coda i rekkefølgen. Merknader som bare gjelder én gjennomspilling («2. runde kick og gitar») blir { section, note }. Er arket skrevet ut fra start til slutt, gjør det om til seksjoner og arrangement på samme måte.",
     "6. Tell taktene i hver seksjon og sammenlign med arket før du lagrer.",
     "7. Opprett alt i ett kall med create-song. Den blir privat; spør meg før du deler den med en gruppe (list-groups) eller alle.",
+    "Har du fila lokalt (f.eks. i Claude Code), last opp originalen til låten etterpå: create-song-file-upload-link og «curl -sS -F file=@\"<sti>\" <uploadUrl>».",
     "8. Avslutt med en kort oppsummering: seksjonene med antall takter, arrangementet og det du var usikker på. Nevner svaret akkorder Jazze ikke kan lese, rett dem opp.",
   ]
     .filter(Boolean)
     .join("\n");
+}
+
+export function folderImportPromptText(folder?: string) {
+  return [
+    `Gå gjennom notene i mappa ${folder?.trim() ? `«${folder.trim()}»` : "jeg peker på"} (PDF og bilder) og legg dem inn i Jazze, én låt per fil, med originalfila lagret på låten.`,
+    "1. List filene først og vis meg hvor mange det er. Hent list-songs (alle sider) én gang, så du ser hva som finnes.",
+    "2. Ta én fil om gangen. Les den nøye og legg den inn slik importer-lat beskriver: tittel, artist, toneart, tempo, seksjoner med bars, og arrangement med merknader.",
+    "3. Finnes låten fra før uten originalfil, ikke lag den på nytt: last bare opp fila til den. Har den allerede fila (samme navn i files), hopp over.",
+    "4. Last opp originalen: create-song-file-upload-link for låten, så «curl -sS -F file=@\"<sti>\" <uploadUrl>». Sjekk at svaret har status 201.",
+    "5. Er en fil uleselig, har flere låter, eller er du usikker på mye, hopp over den og noter hvorfor.",
+    "6. Før en logg underveis, og avslutt med en tabell: fil, låt, antall seksjoner og takter, og om noe må sjekkes. Låtene blir private.",
+  ].join("\n");
 }
 
 export function capoPromptText(hint?: string) {
@@ -86,6 +100,32 @@ function registerSongImportPrompt(server: McpServer) {
         {
           role: "user",
           content: { type: "text", text: songImportPromptText(om) },
+        },
+      ],
+    }),
+  );
+}
+
+function registerFolderImportPrompt(server: McpServer) {
+  server.registerPrompt(
+    "importer-mappe",
+    {
+      title: "Importer en mappe med noter",
+      description:
+        "For Claude Code og andre med filtilgang: legger inn hver PDF og hvert bilde i en mappe som en låt, og laster opp originalfila til låten.",
+      argsSchema: {
+        mappe: z
+          .string()
+          .max(500)
+          .optional()
+          .describe("Stien til mappa med noter."),
+      },
+    },
+    ({ mappe }) => ({
+      messages: [
+        {
+          role: "user",
+          content: { type: "text", text: folderImportPromptText(mappe) },
         },
       ],
     }),
