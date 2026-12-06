@@ -38,27 +38,72 @@ export function isSameOrigin(request: Request) {
 }
 
 export type IncomingFile = { bytes: Uint8Array; fileName: string | null };
+export type UploadReadError = { status: 400 | 413; message: string };
+
+function readError(status: 400 | 413, message: string): UploadReadError {
+  return { status, message };
+}
+
+/**
+ * Reads the body, but never more than `limit` bytes: a client can leave out
+ * Content-Length (chunked upload) or lie in it, so the bytes are counted as
+ * they arrive and reading stops at the limit. Null means too large.
+ */
+export async function readBodyWithLimit(
+  request: Request,
+  limit: number,
+): Promise<Uint8Array<ArrayBuffer> | null> {
+  const declared = Number(request.headers.get("content-length") ?? "0");
+  if (declared > limit) return null;
+  if (!request.body) return new Uint8Array(0);
+
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > limit) {
+      await reader.cancel().catch(() => {});
+      return null;
+    }
+    chunks.push(value);
+  }
+
+  const body = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return body;
+}
 
 /**
  * Reads the files of an upload: multipart with one or more `file` fields, or
- * the raw file as the body (`?filename=` names it). Returns an error message
- * instead when the request cannot be used.
+ * the raw file as the body (`?filename=` names it). Returns the status and
+ * message to answer with instead when the request cannot be used.
  */
 export async function readUploadedFiles(
   request: Request,
-): Promise<IncomingFile[] | string> {
-  const length = Number(request.headers.get("content-length") ?? "0");
-  if (length > MAX_REQUEST_BYTES) return "Forespørselen er for stor.";
-
+  limit = MAX_REQUEST_BYTES,
+): Promise<IncomingFile[] | UploadReadError> {
   try {
+    const body = await readBodyWithLimit(request, limit);
+    if (!body) return readError(413, "Forespørselen er for stor.");
+
     const contentType = request.headers.get("content-type") ?? "";
     if (contentType.startsWith("multipart/form-data")) {
-      const form = await request.formData();
+      // The body is already read and bounded; parse it from memory.
+      const form = await new Response(body, {
+        headers: { "content-type": contentType },
+      }).formData();
       const parts = form
         .getAll("file")
         .filter((value): value is File => value instanceof File);
       if (parts.length > MAX_FILES_PER_REQUEST) {
-        return `Maks ${MAX_FILES_PER_REQUEST} filer per forespørsel.`;
+        return readError(400, `Maks ${MAX_FILES_PER_REQUEST} filer per forespørsel.`);
       }
       const files = await Promise.all(
         parts.map(async (part) => ({
@@ -66,14 +111,15 @@ export async function readUploadedFiles(
           fileName: part.name || null,
         })),
       );
-      return files.length > 0 ? files : "Ingen fil ble sendt (feltet heter file).";
+      return files.length > 0
+        ? files
+        : readError(400, "Ingen fil ble sendt (feltet heter file).");
     }
-    const bytes = new Uint8Array(await request.arrayBuffer());
-    if (bytes.byteLength === 0) return "Ingen fil ble sendt.";
+    if (body.byteLength === 0) return readError(400, "Ingen fil ble sendt.");
     return [
-      { bytes, fileName: new URL(request.url).searchParams.get("filename") },
+      { bytes: body, fileName: new URL(request.url).searchParams.get("filename") },
     ];
   } catch {
-    return "Kunne ikke lese filen.";
+    return readError(400, "Kunne ikke lese filen.");
   }
 }

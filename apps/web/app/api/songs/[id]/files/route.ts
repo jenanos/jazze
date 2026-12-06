@@ -36,8 +36,8 @@ export async function POST(request: Request, { params }: { params: Params }) {
   if (!resolved.ok) return resolved.response;
 
   const files = await readUploadedFiles(request);
-  if (typeof files === "string") {
-    return NextResponse.json({ error: files }, { status: 400 });
+  if (!Array.isArray(files)) {
+    return NextResponse.json({ error: files.message }, { status: files.status });
   }
 
   try {

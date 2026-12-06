@@ -82,6 +82,19 @@ export async function createSongFileUploadLink(
 }
 
 /**
+ * Whether the link can still take a file. Checked before the upload's body
+ * is read, so a wrong or expired token costs the server nothing.
+ */
+export async function isUploadLinkUsable(token: string, now: Date = new Date()) {
+  if (!isTokenShaped(token)) return false;
+  const link = await prisma.songFileUploadLink.findUnique({
+    where: { tokenHash: hashToken(token) },
+    select: { expiresAt: true, usedCount: true, maxFiles: true },
+  });
+  return !!link && link.expiresAt > now && link.usedCount < link.maxFiles;
+}
+
+/**
  * Stores one file through the link. A slot is claimed atomically first, so
  * parallel uploads cannot exceed `maxFiles`; a failed upload gives it back.
  */

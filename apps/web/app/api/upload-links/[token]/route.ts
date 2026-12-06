@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
 
 import { isApplicationError } from "../../../lib/application/errors";
-import { uploadWithLink } from "../../../lib/application/files/upload-links";
+import {
+  isUploadLinkUsable,
+  uploadWithLink,
+} from "../../../lib/application/files/upload-links";
 import { readUploadedFiles, serializeSongFile } from "../../../lib/files/http";
 
 const NO_STORE = { "Cache-Control": "no-store" };
@@ -19,9 +22,25 @@ export async function POST(
   { params }: { params: Promise<{ token: string }> },
 ) {
   const { token } = await params;
+  // Before the body: anyone can reach this route, so a bad token must not
+  // make the server read up to 100 MB first.
+  if (!(await isUploadLinkUsable(token))) {
+    await request.body?.cancel().catch(() => {});
+    return NextResponse.json(
+      {
+        error: "Lenken er ugyldig, utløpt eller brukt opp. Be om en ny.",
+        code: "NOT_FOUND",
+        files: [],
+      },
+      { status: 404, headers: NO_STORE },
+    );
+  }
   const files = await readUploadedFiles(request);
-  if (typeof files === "string") {
-    return NextResponse.json({ error: files }, { status: 400, headers: NO_STORE });
+  if (!Array.isArray(files)) {
+    return NextResponse.json(
+      { error: files.message },
+      { status: files.status, headers: NO_STORE },
+    );
   }
 
   const uploaded = [];

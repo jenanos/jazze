@@ -29,8 +29,10 @@ export async function GET(request: Request, { params }: { params: Params }) {
         file.fileName,
       ),
       "X-Content-Type-Options": "nosniff",
-      // The bytes behind an id never change.
-      "Cache-Control": "private, max-age=31536000, immutable",
+      // The bytes behind an id never change, but who may read them does:
+      // a browser may keep a copy, yet must ask every time. An unchanged file
+      // then costs a 304, and lost access a 404.
+      "Cache-Control": "private, no-cache",
       ETag: etag,
     };
     if (request.headers.get("if-none-match") === etag) {

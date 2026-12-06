@@ -13,7 +13,7 @@ import {
   sha256Hex,
   writeBlob,
 } from "./storage";
-import { readUploadedFiles } from "../../files/http";
+import { readBodyWithLimit, readUploadedFiles } from "../../files/http";
 
 const bytes = (...values: number[]) => new Uint8Array(values);
 const text = (value: string) => new TextEncoder().encode(value);
@@ -134,7 +134,7 @@ describe("readUploadedFiles", () => {
       await readUploadedFiles(
         new Request("https://jazze.test/x", { method: "POST", body: new FormData() }),
       ),
-    ).toMatch(/Ingen fil/);
+    ).toEqual({ status: 400, message: "Ingen fil ble sendt (feltet heter file)." });
     expect(
       await readUploadedFiles(
         new Request("https://jazze.test/x", {
@@ -143,6 +143,45 @@ describe("readUploadedFiles", () => {
           body: "x",
         }),
       ),
-    ).toMatch(/for stor/);
+    ).toEqual({ status: 413, message: "Forespørselen er for stor." });
+  });
+});
+
+/** A chunked request body: no Content-Length, as curl sends with -T -. */
+function streamedRequest(chunks: number, chunkSize: number) {
+  let sent = 0;
+  const body = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      if (sent >= chunks) return controller.close();
+      sent += 1;
+      controller.enqueue(new Uint8Array(chunkSize).fill(0x25));
+    },
+  });
+  const request = new Request("https://jazze.test/x", {
+    method: "POST",
+    body,
+    // @ts-expect-error Node needs this for a stream body.
+    duplex: "half",
+  });
+  return { request, pulled: () => sent };
+}
+
+describe("readBodyWithLimit", () => {
+  it("counts the bytes when Content-Length is missing and stops at the limit", async () => {
+    const { request, pulled } = streamedRequest(1000, 1024);
+    expect(request.headers.get("content-length")).toBeNull();
+    expect(await readBodyWithLimit(request, 10 * 1024)).toBeNull();
+    // It stopped reading instead of taking the whole megabyte.
+    expect(pulled()).toBeLessThan(20);
+  });
+
+  it("returns the whole body under the limit", async () => {
+    const { request } = streamedRequest(3, 100);
+    expect((await readBodyWithLimit(request, 1000))?.byteLength).toBe(300);
+  });
+
+  it("refuses a chunked upload over the limit before parsing it", async () => {
+    const { request } = streamedRequest(50, 1024);
+    expect(await readUploadedFiles(request, 10 * 1024)).toMatchObject({ status: 413 });
   });
 });

@@ -39,6 +39,10 @@ Vi valgte volumet.
   med `rename`, så et krasj aldri gir en halvskrevet fil.
 - Fila skrives før raden. Et krasj imellom gir en fil uten rad, som
   oppryddingen fjerner. Det blir aldri en rad uten fil.
+- **Lås per fil:** å lage en rad og å slette en fil uten rader tar samme
+  Postgres-lås for sha256-en (`pg_advisory_xact_lock`). Uten den kunne en
+  sletting av siste rad og en opplasting av de samme bytene til en annen låt
+  krysse hverandre, og den nye raden pekte på en slettet fil.
 - **Rader:** `song_files` (låt, sha256, filnavn, type, størrelse, kilde, hvem
   som lastet opp). En låt kan ha samme fil bare én gang, og maks 20 filer.
   Raden slettes med låten.
@@ -59,8 +63,10 @@ viser PDF og vanlige bilder direkte.
 - Den som kan se låten, kan se og laste ned filene.
 - Den som kan endre låten, kan laste opp og slette filer.
 - Filer serveres fra `GET /api/song-files/:id` med innloggingen. Svaret har
-  `X-Content-Type-Options: nosniff`, en `Content-Disposition` med filnavnet,
-  `Cache-Control: private, immutable` og sha256 som ETag.
+  `X-Content-Type-Options: nosniff`, en `Content-Disposition` med filnavnet
+  og sha256 som ETag. `Cache-Control: private, no-cache`: bytene endres
+  aldri, men tilgangen kan endres, så nettleseren må spørre hver gang. En
+  uendret fil koster da bare et 304-svar.
 - Opplasting fra nettleseren (`POST /api/songs/:id/files`) og sletting krever
   samme Origin.
 
@@ -74,6 +80,7 @@ konteksten til assistenten. Derfor gjør vi som home-inventory (deres ADR 0011):
 - Tokenet er 256 tilfeldige bit og vises én gang. Bare hashen lagres. Lenken
   gjelder i 30 minutter, for maks 20 filer og bare for én låt.
 - `/api/upload-links/` er åpen i `proxy.ts`. Tokenet er legitimasjonen.
+  Det sjekkes før kroppen leses, så et ugyldig token koster ingenting.
 - Hver fil lagres som brukeren som laget lenken, gjennom samme tjeneste som
   nettappen. Har brukeren mistet tilgang til låten, virker ikke lenken lenger.
 - `get-song` lister filene. `delete-song-file` sletter én etter at brukeren har
@@ -91,6 +98,8 @@ konteksten til assistenten. Derfor gjør vi som home-inventory (deres ADR 0011):
   databasedumpen.
 - `proxyClientMaxBodySize` er 110 MB, så en forespørsel med flere filer kommer
   forbi proxyen. Selve grensen er 100 MB per forespørsel og 50 MB per fil.
+  Bytene telles mens de leses, så en opplasting uten `Content-Length` stoppes
+  også ved grensen (413).
 
 ## Konsekvenser
 

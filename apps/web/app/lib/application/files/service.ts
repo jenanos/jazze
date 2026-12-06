@@ -129,22 +129,22 @@ export async function addSongFile(
   // which the cleanup removes, never a row without its file.
   const sha256 = await writeBlob(input.bytes);
 
-  const existing = await prisma.songFile.findUnique({
-    where: { songId_sha256: { songId, sha256 } },
-    select: fileSelect,
-  });
-  if (existing) {
-    await ensureBlob(sha256, input.bytes);
-    return { file: existing, duplicate: true };
-  }
+  return withBlobLock(sha256, async (tx) => {
+    const existing = await tx.songFile.findUnique({
+      where: { songId_sha256: { songId, sha256 } },
+      select: fileSelect,
+    });
+    if (existing) {
+      await ensureBlob(sha256, input.bytes);
+      return { file: existing, duplicate: true };
+    }
 
-  const count = await prisma.songFile.count({ where: { songId } });
-  if (count >= MAX_FILES_PER_SONG) {
-    validationError(`En låt kan ha maks ${MAX_FILES_PER_SONG} filer.`);
-  }
+    const count = await tx.songFile.count({ where: { songId } });
+    if (count >= MAX_FILES_PER_SONG) {
+      validationError(`En låt kan ha maks ${MAX_FILES_PER_SONG} filer.`);
+    }
 
-  try {
-    const file = await prisma.songFile.create({
+    const file = await tx.songFile.create({
       data: {
         songId,
         sha256,
@@ -156,29 +156,34 @@ export async function addSongFile(
       },
       select: fileSelect,
     });
+    // A delete of the last row for these bytes may have removed the file
+    // after writeBlob above; it cannot run again until this commits.
     await ensureBlob(sha256, input.bytes);
     return { file, duplicate: false };
-  } catch (error) {
-    // The same file uploaded twice at once: the other request won.
-    if (
-      error instanceof Prisma.PrismaClientKnownRequestError &&
-      error.code === "P2002"
-    ) {
-      const file = await prisma.songFile.findUniqueOrThrow({
-        where: { songId_sha256: { songId, sha256 } },
-        select: fileSelect,
-      });
-      return { file, duplicate: true };
-    }
-    throw error;
-  }
+  });
 }
 
+type Tx = Prisma.TransactionClient;
+
 /**
- * A delete of the last row for some bytes removes the file; an upload of the
- * same bytes at that moment would then point at nothing. Writing again after
- * the row exists closes that gap.
+ * Runs `work` in a transaction holding a lock on one file hash. Adding a row
+ * for the bytes and deleting the bytes when no row is left both take it, so
+ * a delete can never remove a file a new row is about to point at: either the
+ * delete sees the committed row, or the upload runs after it and writes the
+ * file again.
  */
+async function withBlobLock<T>(sha256: string, work: (tx: Tx) => Promise<T>) {
+  return prisma.$transaction(
+    async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`song_file:${sha256}`}, 0))`;
+      return work(tx);
+    },
+    // Writing a large file again inside the lock can take a while.
+    { timeout: 60_000, maxWait: 30_000 },
+  );
+}
+
+/** Writes the bytes again if their file is missing. */
 async function ensureBlob(sha256: string, bytes: Uint8Array) {
   if ((await blobSize(sha256)) === null) await writeBlob(bytes);
 }
@@ -226,8 +231,13 @@ export async function deleteUnreferencedBlobs(sha256s: string[]) {
   let deleted = 0;
   for (const sha256 of unique) {
     if (stillUsed.has(sha256)) continue;
-    await deleteBlob(sha256);
-    deleted += 1;
+    // Checked again under the lock: an upload may have added a row since.
+    const removed = await withBlobLock(sha256, async (tx) => {
+      if ((await tx.songFile.count({ where: { sha256 } })) > 0) return false;
+      await deleteBlob(sha256);
+      return true;
+    });
+    if (removed) deleted += 1;
   }
   return deleted;
 }
