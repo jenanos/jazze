@@ -80,6 +80,12 @@ ChartBar = {
 - **`songs.tempo`** (20–400) og **`songs.time_signature`** (null betyr 4/4) er
   nye felt. En seksjon starter i låtens taktart.
 - **Melodien** lagres ikke. Den finnes i originalfila.
+- **Akkordene må passe i takten.** En akkord på et slag takten ikke har, kan
+  ikke skrives i notasjonen og ville gått tapt. Slike takter avvises
+  (`chartMeterProblems`), og låtens taktart kan bare byttes når alle takter
+  uten egen taktart passer i den nye.
+- **En substitusjon i en takt** følges av %-taktene rett etter, så lagrede
+  akkorder og notasjonen alltid sier det samme.
 
 ### Taktnotasjon: tekstformen av `Chart`
 

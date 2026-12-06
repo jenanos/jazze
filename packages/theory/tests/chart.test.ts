@@ -5,6 +5,8 @@ import {
   chartFromLegacyLines,
   formatChartText,
   parseChartText,
+  chartChords,
+  chartMeterProblems,
   replaceChartChord,
   transposeChart,
   unrecognizedChords,
@@ -169,6 +171,21 @@ describe("working with charts", () => {
     expect(formatChartText(next)).toEqual(["| C | Am7 |"]);
   });
 
+  it("carries a substitution into the % bars that repeat it", () => {
+    const chart = parse(["| C | % |", "| % | G | % |"]);
+    const next = replaceChartChord(chart, { row: 0, bar: 0, chord: 0 }, "Am");
+    expect(formatChartText(next)).toEqual(["| Am | % |", "| % | G | % |"]);
+    // Stored chords and notation agree, so a round trip changes nothing.
+    expect(chartChords(next)).toEqual(["Am", "Am", "Am", "G", "G"]);
+    expect(parse(formatChartText(next))).toEqual(next);
+  });
+
+  it("leaves the bars before and a % after another bar alone", () => {
+    const chart = parse("| D | C | % | E | % |");
+    const next = replaceChartChord(chart, { row: 0, bar: 3, chord: 0 }, "E7");
+    expect(chartChords(next)).toEqual(["D", "C", "C", "E7", "E7"]);
+  });
+
   it("finds chords it cannot read", () => {
     expect(unrecognizedChords(parse("| C | H7 | Xyz |"))).toEqual(["H7", "Xyz"]);
   });
@@ -180,6 +197,36 @@ describe("chartFromLegacyLines", () => {
     expect(formatChartText(chart)).toEqual([
       "| Em | A |",
       "| 5/4 Cmaj7 | G/B | % |",
+    ]);
+  });
+});
+
+describe("chartMeterProblems", () => {
+  it("accepts a chart that fits its meter", () => {
+    expect(chartMeterProblems(parse("| C G | 3/4 F . C |"))).toEqual([]);
+  });
+
+  it("finds chords a shorter meter has no beat for", () => {
+    const chart = parse("| C G | F |");
+    expect(chartMeterProblems(chart, { timeSignature: "2/4" })).toEqual([
+      {
+        row: 0,
+        bar: 0,
+        message: "rad 1, takt 1: G står på slag 3, men 2/4 har 2 slag",
+      },
+    ]);
+    // A bar with its own time signature is checked against that.
+    expect(chartMeterProblems(parse("| 4/4 C G |"), { timeSignature: "2/4" })).toEqual([]);
+  });
+
+  it("finds beats out of order or not whole", () => {
+    const chart: Chart = {
+      version: 1,
+      rows: [[{ chords: [{ symbol: "C", beat: 3 }, { symbol: "G", beat: 2 }] }, { chords: [{ symbol: "F", beat: 1.5 }] }]],
+    };
+    expect(chartMeterProblems(chart).map((problem) => problem.message)).toEqual([
+      "rad 1, takt 1: G står ikke etter akkorden før",
+      "rad 1, takt 2: F står på slag 1.5, men 4/4 har 4 slag",
     ]);
   });
 });
