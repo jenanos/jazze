@@ -5,11 +5,13 @@ import {
   chartSchema,
   prisma,
   readArrangement,
+  readSectionChart,
   type ArrangementEntry,
   type Prisma,
 } from "@repo/db";
 import {
   chartFromLegacyLines,
+  chartMeterProblems,
   DEFAULT_TIME_SIGNATURE,
   isTimeSignature,
   parseChartText,
@@ -131,19 +133,26 @@ function normalizeChart(
           .join(" ")}`,
       );
     }
-    return checkedChart(result.chart, where);
+    return checkedChart(result.chart, timeSignature, where);
   }
   if (input.chordLines !== undefined) {
     return checkedChart(
       chartFromLegacyLines(normalizeLines(input.chordLines, "chordLines")),
+      timeSignature,
       where,
     );
   }
-  if (input.chart !== undefined) return checkedChart(input.chart, where);
+  if (input.chart !== undefined) {
+    return checkedChart(input.chart, timeSignature, where);
+  }
   return undefined;
 }
 
-function checkedChart(chart: unknown, where: string): Chart {
+function checkedChart(
+  chart: unknown,
+  timeSignature: string,
+  where: string,
+): Chart {
   const parsed = chartSchema.safeParse(chart);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
@@ -151,7 +160,25 @@ function checkedChart(chart: unknown, where: string): Chart {
       `${where}: ugyldige takter${issue ? ` (${issue.path.join(".")}: ${issue.message})` : ""}.`,
     );
   }
-  return parsed.data as Chart;
+  const checked = parsed.data as Chart;
+  assertFitsMeter(checked, timeSignature, where);
+  return checked;
+}
+
+/**
+ * A chord on a beat the bar does not have cannot be written in the notation,
+ * so it would be lost on the next read and save. Refuse it instead.
+ */
+function assertFitsMeter(chart: Chart, timeSignature: string, where: string) {
+  const problems = chartMeterProblems(chart, { timeSignature });
+  if (problems.length > 0) {
+    validationError(
+      `${where}: ${problems
+        .slice(0, 3)
+        .map((problem) => problem.message)
+        .join("; ")}.`,
+    );
+  }
 }
 
 function normalizeLines(lines: string[] | undefined, field: string) {
@@ -527,6 +554,30 @@ export async function updateSong(
               ),
             )
           : undefined;
+      // A new time signature must fit the bars the song keeps, or chords
+      // past the new bar length would be dropped (ADR 0003).
+      if (
+        !replacementSections &&
+        timeSignature !== undefined &&
+        meterOf(timeSignature) !== meterOf(song.timeSignature)
+      ) {
+        const stored = await tx.section.findMany({
+          where: { songId: song.id },
+          orderBy: [{ orderIndex: "asc" }, { id: "asc" }],
+          select: { label: true, chart: true, chordLines: true },
+        });
+        for (const section of stored) {
+          const problems = chartMeterProblems(readSectionChart(section), {
+            timeSignature: meterOf(timeSignature),
+          });
+          if (problems.length > 0) {
+            validationError(
+              `Kan ikke bytte til ${meterOf(timeSignature)}: seksjonen «${section.label}» har takter som ikke passer (${problems[0]!.message}). Rett taktene først, eller gi dem egen taktart.`,
+            );
+          }
+        }
+      }
+
       const sectionIds = replacementSections
         ? replacementSections.map((section) => section.id)
         : song.sections.map((section) =>

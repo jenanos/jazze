@@ -511,31 +511,89 @@ export function transposeSongSections<T extends { chart: Chart }>(
 
 /**
  * Replaces one chord. In a simile (%) bar the bar stops being a simile, since
- * its chords now differ from the bar before.
+ * its chords now differ from the bar before. Simile bars right after the
+ * changed bar repeat it, so they get the new chords too: otherwise the stored
+ * chords and the % in the notation would disagree.
  */
 export function replaceChartChord(
   chart: Chart,
   at: { row: number; bar: number; chord: number },
   symbol: string,
 ): Chart {
+  const target = chart.rows[at.row]?.[at.bar];
+  if (!target?.chords[at.chord]) return chart;
+
+  const changed: ChartBar = {
+    ...target,
+    chords: target.chords.map((chord, chordIndex) =>
+      chordIndex === at.chord ? { ...chord, symbol } : chord,
+    ),
+  };
+  delete changed.simile;
+
+  let following = true;
   return {
     ...chart,
     rows: chart.rows.map((row, rowIndex) =>
-      rowIndex !== at.row
-        ? row
-        : row.map((bar, barIndex) => {
-            if (barIndex !== at.bar || !bar.chords[at.chord]) return bar;
-            const next: ChartBar = {
-              ...bar,
-              chords: bar.chords.map((chord, chordIndex) =>
-                chordIndex === at.chord ? { ...chord, symbol } : chord,
-              ),
-            };
-            delete next.simile;
-            return next;
-          }),
+      row.map((bar, barIndex) => {
+        if (rowIndex < at.row || (rowIndex === at.row && barIndex < at.bar)) {
+          return bar;
+        }
+        if (rowIndex === at.row && barIndex === at.bar) return changed;
+        if (!following || !bar.simile) {
+          following = false;
+          return bar;
+        }
+        return { ...bar, chords: changed.chords.map((chord) => ({ ...chord })) };
+      }),
     ),
   };
+}
+
+export type ChartMeterProblem = {
+  /** 0-based row and bar. */
+  row: number;
+  bar: number;
+  message: string;
+};
+
+/**
+ * Chords that do not fit their bar's meter: on a beat the bar does not have,
+ * or not after the chord before. The notation cannot write such a bar, so it
+ * would silently drop the chord; changing a song's time signature must be
+ * refused instead.
+ */
+export function chartMeterProblems(
+  chart: Chart,
+  options: ChartParseOptions = {},
+): ChartMeterProblem[] {
+  const problems: ChartMeterProblem[] = [];
+  let time = options.timeSignature ?? DEFAULT_TIME_SIGNATURE;
+  chart.rows.forEach((row, rowIndex) =>
+    row.forEach((bar, barIndex) => {
+      if (bar.time) time = bar.time;
+      const beats = beatsInBar(time);
+      let previous = 0;
+      for (const chord of bar.chords) {
+        const where = `rad ${rowIndex + 1}, takt ${barIndex + 1}`;
+        if (!Number.isInteger(chord.beat) || chord.beat < 1 || chord.beat > beats) {
+          problems.push({
+            row: rowIndex,
+            bar: barIndex,
+            message: `${where}: ${chord.symbol} står på slag ${chord.beat}, men ${time} har ${beats} slag`,
+          });
+        } else if (chord.beat <= previous) {
+          problems.push({
+            row: rowIndex,
+            bar: barIndex,
+            message: `${where}: ${chord.symbol} står ikke etter akkorden før`,
+          });
+        }
+        previous = Math.max(previous, chord.beat);
+      }
+    }),
+  );
+  return problems;
 }
 
 /**

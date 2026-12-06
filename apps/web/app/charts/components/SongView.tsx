@@ -15,6 +15,7 @@ import {
   SCALES,
   transposeSongSections,
   chartChordPositions,
+  chartMeterProblems,
   emptyChart,
   replaceChartChord,
   DEFAULT_CHORD_RICHNESS_PROFILE,
@@ -160,6 +161,16 @@ export function SongView({
   };
 
   const updateTimeSignature = (value: string) => {
+    // Chords past the new bar length could not be written and would be lost.
+    for (const section of song.sections) {
+      const problems = chartMeterProblems(section.chart, { timeSignature: value });
+      if (problems.length > 0) {
+        window.alert(
+          `Kan ikke bytte til ${value}: «${section.label}» har takter som ikke passer (${problems[0]!.message}). Rett taktene først, eller gi dem egen taktart.`,
+        );
+        return;
+      }
+    }
     onChange({ ...song, timeSignature: value === "4/4" ? null : value });
   };
 
