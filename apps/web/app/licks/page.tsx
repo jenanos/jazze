@@ -249,6 +249,13 @@ export default function LicksPage() {
         </div>
 
         <div className="flex-1 overflow-y-auto p-2">
+          {/* The detail pane, which also shows errors, is hidden behind the
+              list on phones. */}
+          {error && (
+            <div className="mb-2 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive md:hidden">
+              {error}
+            </div>
+          )}
           {filteredLicks.map((lick) => (
             <button
               key={lick.id}
