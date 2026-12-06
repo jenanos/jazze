@@ -35,9 +35,11 @@ export function SectionList({
   const isSingleSectionPerRow = layoutMode === "single";
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <h2 className="text-lg font-semibold text-foreground">
+    <div className="space-y-4 md:space-y-6">
+      <div
+        className={`items-center justify-between ${onAdd ? "flex" : "hidden md:flex"}`}
+      >
+        <h2 className="text-base font-semibold text-foreground md:text-lg">
           Seksjoner (Akkorder)
         </h2>
         {onAdd && (

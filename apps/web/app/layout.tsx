@@ -1,6 +1,7 @@
 import "@repo/ui/styles.css";
 import "./globals.css";
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
+import { cache } from "react";
 import { Outfit } from "next/font/google";
 import Image from "next/image";
 import { prisma } from "@repo/db";
@@ -8,10 +9,13 @@ import { AuthProvider } from "./lib/auth-context";
 import { auth } from "./lib/auth";
 import {
   DEFAULT_USER_THEME,
+  THEME_COLORS,
   getThemeRootClass,
   isUserTheme,
+  type UserTheme,
 } from "./lib/theme";
-import { Navigation } from "./Navigation";
+import { MobileTabBar, Navigation } from "./Navigation";
+import { ServiceWorkerRegistration } from "./components/ServiceWorkerRegistration";
 
 const outfit = Outfit({ subsets: ["latin"] });
 
@@ -19,13 +23,18 @@ export const metadata: Metadata = {
   title: "Jazze | Akkorder, grep og substitusjoner",
   description:
     "Utforsk diatoniske akkorder, se grep/voicings på gitaren, og få substitusjonsforslag basert på funksjon og delte toner.",
+  applicationName: "Jazze",
+  appleWebApp: {
+    capable: true,
+    title: "Jazze",
+    statusBarStyle: "black-translucent",
+  },
+  formatDetection: { telephone: false },
 };
 
-export default async function RootLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
+// Shared by generateViewport and the layout so the theme is read once per
+// request.
+const getUserTheme = cache(async (): Promise<UserTheme> => {
   const session = await auth();
   const storedTheme = session?.user?.id
     ? (
@@ -35,8 +44,33 @@ export default async function RootLayout({
         })
       )?.theme
     : null;
-  const theme =
-    storedTheme && isUserTheme(storedTheme) ? storedTheme : DEFAULT_USER_THEME;
+  return storedTheme && isUserTheme(storedTheme)
+    ? storedTheme
+    : DEFAULT_USER_THEME;
+});
+
+export async function generateViewport(): Promise<Viewport> {
+  const theme = await getUserTheme();
+  return {
+    width: "device-width",
+    initialScale: 1,
+    // Draw behind the Android status and gesture bars; the shell pads itself
+    // with the safe-area insets.
+    viewportFit: "cover",
+    // The on-screen keyboard shrinks the layout instead of covering it, so
+    // the scroll containers can bring the focused field into view.
+    interactiveWidget: "resizes-content",
+    themeColor: THEME_COLORS[theme],
+    colorScheme: theme === "light" ? "light" : "dark",
+  };
+}
+
+export default async function RootLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  const theme = await getUserTheme();
 
   return (
     <html
@@ -46,7 +80,7 @@ export default async function RootLayout({
       suppressHydrationWarning
     >
       <body
-        className={`${outfit.className} bg-transparent text-foreground antialiased min-h-screen relative`}
+        className={`${outfit.className} bg-transparent text-foreground antialiased relative`}
       >
         {/* Background Image Layer */}
         <div className="fixed inset-0 -z-50 overflow-hidden">
@@ -64,9 +98,13 @@ export default async function RootLayout({
           />
         </div>
 
+        <ServiceWorkerRegistration />
         <AuthProvider initialTheme={theme}>
           <Navigation />
-          <div className="flex-1 overflow-y-auto">{children}</div>
+          <div className="relative min-h-0 flex-1 overflow-y-auto">
+            {children}
+          </div>
+          <MobileTabBar />
         </AuthProvider>
       </body>
     </html>

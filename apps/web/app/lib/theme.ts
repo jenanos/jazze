@@ -27,6 +27,14 @@ export const USER_THEME_OPTIONS: Array<{
   },
 ];
 
+// Colour of the Android status bar / task switcher for each theme. Matches
+// the top of the app shell so the system UI blends in.
+export const THEME_COLORS: Record<UserTheme, string> = {
+  "thin-ice": "#032b30",
+  light: "#f1f5f9",
+  dark: "#020817",
+};
+
 export function isUserTheme(value: unknown): value is UserTheme {
   return typeof value === "string" && USER_THEMES.includes(value as UserTheme);
 }
@@ -41,4 +49,8 @@ export function applyThemeToDocument(theme: UserTheme) {
   const root = document.documentElement;
   root.dataset.theme = theme;
   root.classList.toggle("dark", getThemeRootClass(theme) === "dark");
+
+  document
+    .querySelectorAll('meta[name="theme-color"]')
+    .forEach((meta) => meta.setAttribute("content", THEME_COLORS[theme]));
 }

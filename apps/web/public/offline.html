@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="no">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#032b30" />
+    <title>Jazze – frakoblet</title>
+    <link rel="icon" href="/icons/icon-192.png" />
+    <style>
+      :root {
+        color-scheme: dark;
+      }
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+      }
+      body {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        box-sizing: border-box;
+        font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        color: #f0f9fa;
+        background: linear-gradient(to bottom, #032b30, #011315);
+        text-align: center;
+      }
+      main {
+        max-width: 22rem;
+      }
+      img {
+        width: 72px;
+        height: 72px;
+        border-radius: 18px;
+      }
+      h1 {
+        margin: 20px 0 8px;
+        font-size: 1.4rem;
+      }
+      p {
+        margin: 0 0 24px;
+        line-height: 1.5;
+        color: rgba(240, 249, 250, 0.75);
+      }
+      button {
+        min-height: 44px;
+        padding: 0 24px;
+        border: 0;
+        border-radius: 10px;
+        font: inherit;
+        font-weight: 600;
+        color: #f0f9fa;
+        background: #158391;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <img src="/icons/icon-192.png" alt="" />
+      <h1>Du er frakoblet</h1>
+      <p>Jazze trenger nett for å hente låter, licks og progresjoner. Sjekk tilkoblingen og prøv igjen.</p>
+      <button type="button" onclick="location.reload()">Prøv igjen</button>
+    </main>
+    <script>
+      // Come back by itself as soon as the network returns.
+      window.addEventListener("online", () => location.reload());
+    </script>
+  </body>
+</html>

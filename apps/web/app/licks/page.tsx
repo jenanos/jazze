@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { ArrowLeft } from "lucide-react";
 import {
   SCALES,
   TONIC_OPTIONS,
@@ -85,6 +86,8 @@ export default function LicksPage() {
   const { user } = useAuth();
   const [licks, setLicks] = useState<Lick[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  // Phones show the list or one lick, like the charts page.
+  const [showMobileDetail, setShowMobileDetail] = useState(false);
   const [search, setSearch] = useState("");
   const [targetTonic, setTargetTonic] = useState("A");
   const [targetMode, setTargetMode] = useState<ModeId>("aeolian");
@@ -178,6 +181,7 @@ export default function LicksPage() {
     const created = (await response.json()) as Lick;
     setLicks((current) => [created, ...current]);
     setSelectedId(created.id);
+    setShowMobileDetail(true);
   };
 
   const handleCreateExample = async () => {
@@ -204,6 +208,7 @@ export default function LicksPage() {
       setSelectedId(next[0]?.id ?? null);
       return next;
     });
+    setShowMobileDetail(false);
   };
 
   const canDelete =
@@ -221,7 +226,9 @@ export default function LicksPage() {
 
   return (
     <div className="flex h-full w-full flex-col overflow-hidden bg-background md:flex-row">
-      <aside className="flex max-h-[45vh] w-full flex-col border-b border-border bg-card/50 md:max-h-none md:w-80 md:border-b-0 md:border-r">
+      <aside
+        className={`${showMobileDetail ? "hidden" : "flex"} min-h-0 w-full flex-1 flex-col bg-card/50 md:flex md:w-80 md:flex-none md:border-r md:border-border`}
+      >
         <div className="space-y-3 border-b border-border p-4">
           <div className="flex items-center justify-between gap-2">
             <div>
@@ -242,11 +249,21 @@ export default function LicksPage() {
         </div>
 
         <div className="flex-1 overflow-y-auto p-2">
+          {/* The detail pane, which also shows errors, is hidden behind the
+              list on phones. */}
+          {error && (
+            <div className="mb-2 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive md:hidden">
+              {error}
+            </div>
+          )}
           {filteredLicks.map((lick) => (
             <button
               key={lick.id}
               type="button"
-              onClick={() => setSelectedId(lick.id)}
+              onClick={() => {
+                setSelectedId(lick.id);
+                setShowMobileDetail(true);
+              }}
               className={`w-full rounded-md p-3 text-left transition-colors ${
                 lick.id === selectedLick?.id
                   ? "bg-primary/15 text-foreground ring-1 ring-primary/30"
@@ -295,7 +312,9 @@ export default function LicksPage() {
         </div>
       </aside>
 
-      <main className="flex-1 overflow-y-auto p-4 md:p-6">
+      <main
+        className={`${showMobileDetail ? "block" : "hidden"} flex-1 overflow-y-auto p-3 md:block md:p-6`}
+      >
         {error && (
           <div className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
             {error}
@@ -307,15 +326,26 @@ export default function LicksPage() {
             Legg til et lick for å bygge biblioteket ditt.
           </div>
         ) : (
-          <div className="mx-auto max-w-5xl space-y-5">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <h2 className="text-2xl font-semibold text-foreground">
-                  {selectedLick.title}
-                </h2>
-                <p className="text-sm text-muted-foreground">
-                  Original: {selectedLick.key ?? "ukjent"} · Viser: {targetKey}
-                </p>
+          <div className="mx-auto max-w-5xl space-y-3 md:space-y-5">
+            <div className="flex flex-wrap items-start justify-between gap-2 md:gap-3">
+              <div className="flex min-w-0 items-start gap-1">
+                <button
+                  type="button"
+                  onClick={() => setShowMobileDetail(false)}
+                  className="-ml-1 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-muted-foreground active:bg-muted md:hidden"
+                  aria-label="Tilbake til listen"
+                >
+                  <ArrowLeft className="h-5 w-5" aria-hidden />
+                </button>
+                <div className="min-w-0">
+                  <h2 className="text-xl font-semibold text-foreground md:text-2xl">
+                    {selectedLick.title}
+                  </h2>
+                  <p className="text-sm text-muted-foreground">
+                    Original: {selectedLick.key ?? "ukjent"} · Viser:{" "}
+                    {targetKey}
+                  </p>
+                </div>
               </div>
               <div className="flex items-center gap-2">
                 {canDelete && (
@@ -332,13 +362,13 @@ export default function LicksPage() {
                     <Link href={`/licks/${selectedLick.id}/edit`}>Rediger</Link>
                   </Button>
                 )}
-                <Button asChild>
+                <Button asChild className="hidden md:inline-flex">
                   <Link href="/licks/new">Legg til nytt</Link>
                 </Button>
               </div>
             </div>
 
-            <div className="grid gap-3 rounded-md border border-border bg-card/50 p-4 sm:grid-cols-[160px_220px_1fr]">
+            <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] gap-3 rounded-md border border-border bg-card/50 p-3 sm:grid-cols-[160px_220px_1fr] md:p-4">
               <label className="space-y-1 text-sm">
                 <span className="text-muted-foreground">Tonic</span>
                 <select
@@ -369,8 +399,8 @@ export default function LicksPage() {
                   ))}
                 </select>
               </label>
-              <div className="min-w-0 text-sm text-muted-foreground">
-                <p className="mb-2 text-xs text-muted-foreground/80">
+              <div className="col-span-2 min-w-0 text-sm text-muted-foreground sm:col-span-1">
+                <p className="mb-2 hidden text-xs text-muted-foreground/80 sm:block">
                   Transponering bruker samme tonesett: C ionisk og D dorisk
                   regnes som samme parent scale.
                 </p>

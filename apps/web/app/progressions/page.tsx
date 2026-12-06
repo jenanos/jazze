@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { SlidersHorizontal } from "lucide-react";
 import {
     filterProgressions,
     transposeProgression,
@@ -33,6 +34,7 @@ import {
     useSortable,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
+import { MobileSheet } from "../components/MobileSheet";
 
 // ============================================================================
 // Constants & Configuration
@@ -148,6 +150,8 @@ export default function ProgressionsPage() {
     const [saveName, setSaveName] = useState("");
     const [isSaving, setIsSaving] = useState(false);
     const [showMobileFilters, setShowMobileFilters] = useState(false);
+    // Phones show the library or the sequence builder, not both stacked.
+    const [mobileTab, setMobileTab] = useState<"list" | "builder">("list");
 
     // Fetch saved progressions on mount
     useEffect(() => {
@@ -333,7 +337,7 @@ export default function ProgressionsPage() {
     return (
         <main className="flex h-full flex-col bg-background text-foreground overflow-hidden">
             {/* Header */}
-            <header className="shrink-0 border-b border-border bg-card px-3 py-3 shadow-sm z-10 md:px-6 md:py-4">
+            <header className="hidden shrink-0 border-b border-border bg-card px-3 py-3 shadow-sm z-10 md:block md:px-6 md:py-4">
                 <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between md:gap-4">
                     <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
@@ -347,14 +351,7 @@ export default function ProgressionsPage() {
                                 ← Tilbake til akkorder
                             </Link>
                         </div>
-                        <button
-                            type="button"
-                            onClick={() => setShowMobileFilters((v) => !v)}
-                            className="md:hidden shrink-0 rounded-md border border-border bg-muted px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted/80"
-                            aria-expanded={showMobileFilters}
-                        >
-                            {showMobileFilters ? "Skjul filter" : `Filter${selectedTags.length > 0 ? ` (${selectedTags.length})` : ""}`}
-                        </button>
+
                     </div>
 
                     <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 md:flex md:flex-wrap md:items-center md:gap-3">
@@ -409,44 +406,142 @@ export default function ProgressionsPage() {
                     </div>
                 </div>
 
-                {/* Mobile filters panel */}
-                {showMobileFilters && (
-                    <div className="md:hidden mt-3 rounded-lg border border-border bg-muted/40 p-3">
-                        <div className="mb-3 flex items-center justify-between">
-                            <h2 className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Filter</h2>
-                            {selectedTags.length > 0 && (
-                                <button
-                                    onClick={() => setSelectedTags([])}
-                                    className="text-xs text-destructive hover:underline"
-                                >
-                                    Nullstill
-                                </button>
-                            )}
-                        </div>
-                        <div className="space-y-3">
-                            {(Object.keys(CATEGORIES) as CategoryKey[]).map(key => (
-                                <div key={key}>
-                                    <h3 className="mb-1.5 text-xs font-semibold text-muted-foreground">{CATEGORIES[key].title}</h3>
-                                    <div className="flex flex-wrap gap-1.5">
-                                        {CATEGORIES[key].tags.map(tag => (
-                                            <button
-                                                key={tag}
-                                                onClick={() => toggleTag(tag)}
-                                                className={`rounded px-2 py-1 text-[11px] font-medium transition-colors ${selectedTags.includes(tag)
-                                                    ? "bg-primary/20 text-primary"
-                                                    : "bg-card text-muted-foreground hover:bg-muted/80 border border-border"
-                                                    }`}
-                                            >
-                                                {TAG_LABELS[tag] ?? tag}
-                                            </button>
-                                        ))}
-                                    </div>
-                                </div>
-                            ))}
-                        </div>
-                    </div>
-                )}
             </header>
+
+            {/* Phone header: key and filter on one row, library/builder tabs below */}
+            <header className="shrink-0 space-y-2 border-b border-border bg-card px-3 pb-2 pt-2.5 shadow-sm z-10 md:hidden">
+                <h1 className="sr-only">Akkordprogresjoner</h1>
+                <div className="flex items-center gap-2">
+                    <select
+                        aria-label="Grunntone"
+                        className="h-10 rounded-lg border border-border bg-muted px-2 text-sm font-semibold focus:ring-2 focus:ring-primary"
+                        onChange={(e) => setTonic(e.target.value)}
+                        value={tonic}
+                    >
+                        {TONIC_OPTIONS.map((opt) => (
+                            <option key={opt} value={opt}>{opt}</option>
+                        ))}
+                    </select>
+                    <select
+                        aria-label="Modalitet"
+                        className="h-10 min-w-0 flex-1 rounded-lg border border-border bg-muted px-2 text-sm focus:ring-2 focus:ring-primary"
+                        onChange={(e) => setModeId(e.target.value as ModeId)}
+                        value={modeId}
+                    >
+                        {SCALES.filter(s => s.isHarmony).map((scale) => (
+                            <option key={scale.id} value={scale.id}>{scale.name}</option>
+                        ))}
+                    </select>
+                    <button
+                        type="button"
+                        onClick={() => setShowMobileFilters(true)}
+                        className="relative inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-border bg-muted text-foreground active:bg-muted/80"
+                        aria-label={`Filter${selectedTags.length > 0 ? ` (${selectedTags.length} valgt)` : ""}`}
+                    >
+                        <SlidersHorizontal className="h-5 w-5" aria-hidden />
+                        {(selectedTags.length > 0 || chordType !== "all") && (
+                            <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground">
+                                {selectedTags.length + (chordType !== "all" ? 1 : 0)}
+                            </span>
+                        )}
+                    </button>
+                </div>
+                <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1" role="tablist">
+                    {([
+                        ["list", `Progresjoner (${progressions.length})`],
+                        ["builder", `Sekvens${sequenceItems.length > 0 ? ` (${sequenceItems.length})` : ""}`],
+                    ] as const).map(([id, label]) => (
+                        <button
+                            key={id}
+                            type="button"
+                            role="tab"
+                            aria-selected={mobileTab === id}
+                            onClick={() => setMobileTab(id)}
+                            className={`rounded-md py-1.5 text-sm font-medium transition-colors ${mobileTab === id
+                                ? "bg-primary text-primary-foreground shadow-sm"
+                                : "text-muted-foreground"
+                                }`}
+                        >
+                            {label}
+                        </button>
+                    ))}
+                </div>
+            </header>
+
+            <MobileSheet
+                open={showMobileFilters}
+                onOpenChange={setShowMobileFilters}
+                title="Filter"
+                description={`${tonic} ${SCALES.find(s => s.id === modeId)?.name ?? ""}`}
+                headerAction={
+                    selectedTags.length > 0 || chordType !== "all" ? (
+                        <button
+                            onClick={() => { setSelectedTags([]); setChordType("all"); }}
+                            className="shrink-0 text-sm text-destructive dark:text-red-300"
+                        >
+                            Nullstill
+                        </button>
+                    ) : null
+                }
+            >
+                <div className="space-y-4">
+                    <div className="grid grid-cols-2 gap-2">
+                        <label className="flex flex-col gap-1 text-xs font-bold uppercase text-muted-foreground">
+                            Akkordtype
+                            <select
+                                className="h-10 rounded-lg border border-border bg-muted px-2 text-sm font-medium normal-case text-foreground"
+                                onChange={(e) => setChordType(e.target.value as "triad" | "seventh" | "all")}
+                                value={chordType}
+                            >
+                                <option value="all">Alle</option>
+                                <option value="triad">Triader</option>
+                                <option value="seventh">Septim</option>
+                            </select>
+                        </label>
+                        <label className="flex flex-col gap-1 text-xs font-bold uppercase text-muted-foreground">
+                            Profil
+                            <select
+                                className="h-10 rounded-lg border border-border bg-muted px-2 text-sm font-medium normal-case text-foreground"
+                                onChange={(e) => setProfile(e.target.value as ChordRichnessProfile)}
+                                value={profile}
+                            >
+                                <option value="triad">Triad</option>
+                                <option value="seventh">Seventh</option>
+                                <option value="jazz">Jazz</option>
+                            </select>
+                        </label>
+                    </div>
+                    {(Object.keys(CATEGORIES) as CategoryKey[]).map(key => (
+                        <div key={key}>
+                            <h3 className="mb-1.5 text-xs font-semibold text-muted-foreground">{CATEGORIES[key].title}</h3>
+                            <div className="flex flex-wrap gap-2">
+                                {CATEGORIES[key].tags.map(tag => (
+                                    <button
+                                        key={tag}
+                                        onClick={() => toggleTag(tag)}
+                                        aria-pressed={selectedTags.includes(tag)}
+                                        className={`rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${selectedTags.includes(tag)
+                                            ? "bg-primary text-primary-foreground"
+                                            : "bg-muted text-muted-foreground border border-border"
+                                            }`}
+                                    >
+                                        {TAG_LABELS[tag] ?? tag}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+                    ))}
+                    <div className="sticky bottom-0 -mx-4 bg-sidebar px-4 pt-2">
+                    <button
+                        type="button"
+                        onClick={() => setShowMobileFilters(false)}
+                        className="h-11 w-full rounded-lg bg-primary text-sm font-semibold text-primary-foreground"
+                    >
+                        Vis {progressions.length} progresjoner
+                    </button>
+                    </div>
+                </div>
+            </MobileSheet>
 
             {/* Main Content */}
             <div className="flex flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
@@ -488,8 +583,8 @@ export default function ProgressionsPage() {
                 </aside>
 
                 {/* Left: Progressions List */}
-                <div className="flex w-full flex-col bg-card/70 p-4 md:p-6 border-b border-border lg:w-1/2 lg:border-b-0 lg:border-r lg:overflow-y-auto">
-                    <h2 className="mb-4 text-xs font-bold uppercase tracking-wide text-muted-foreground">
+                <div className={`${mobileTab === "list" ? "flex" : "hidden"} w-full flex-col bg-card/70 p-3 md:flex md:p-6 border-b border-border lg:w-1/2 lg:border-b-0 lg:border-r lg:overflow-y-auto`}>
+                    <h2 className="mb-4 hidden md:block text-xs font-bold uppercase tracking-wide text-muted-foreground">
                         Progresjoner ({progressions.length}) - {SCALES.find(s => s.id === modeId)?.name}
                     </h2>
 
@@ -565,7 +660,7 @@ export default function ProgressionsPage() {
                                     </div>
 
                                     <button
-                                        className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity bg-primary/20 text-primary hover:bg-primary/30 rounded p-1"
+                                        className="absolute bottom-2 right-2 rounded-md bg-primary/20 p-2 text-primary transition-opacity hover:bg-primary/30 md:bottom-auto md:top-2 md:p-1 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100"
                                         title="Kopier til sekvens"
                                         onClick={() => {
                                             setSequenceItems(prev => [
@@ -583,8 +678,8 @@ export default function ProgressionsPage() {
                 </div>
 
                 {/* Right: Builder */}
-                <div className="flex-1 flex flex-col bg-background lg:overflow-hidden">
-                    <div className="flex-1 p-4 md:p-6 lg:overflow-y-auto">
+                <div className={`${mobileTab === "builder" ? "flex" : "hidden"} flex-1 flex-col bg-background md:flex lg:overflow-hidden`}>
+                    <div className="flex-1 p-3 md:p-6 lg:overflow-y-auto">
                         <div className="mb-6">
                             <div className="flex items-center justify-between mb-2">
                                 <h2 className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
@@ -640,7 +735,8 @@ export default function ProgressionsPage() {
                                                         />
                                                         <button
                                                             onClick={() => removeSequenceItem(item.id)}
-                                                            className="absolute -top-1.5 -right-1.5 h-4 w-4 rounded-full bg-destructive/20 text-destructive opacity-0 transition-opacity hover:bg-destructive/30 group-hover/item:opacity-100 flex items-center justify-center text-[10px]"
+                                                            aria-label="Fjern akkord"
+                                                            className="absolute -top-2 -right-2 flex h-5 w-5 items-center justify-center rounded-full bg-destructive/30 text-[10px] text-destructive transition-opacity hover:bg-destructive/40 dark:text-red-200 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/item:opacity-100"
                                                         >
                                                             ✕
                                                         </button>
@@ -768,7 +864,8 @@ export default function ProgressionsPage() {
                                             </button>
                                             <button
                                                 onClick={() => deleteProgression(prog.id)}
-                                                className="ml-2 p-1 text-muted-foreground hover:text-destructive opacity-0 group-hover:opacity-100 transition-opacity"
+                                                aria-label="Slett sekvens"
+                                                className="ml-2 p-2 text-muted-foreground hover:text-destructive transition-opacity md:p-1 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100"
                                             >
                                                 <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                                                     <path d="M3 6h18" />
@@ -787,7 +884,7 @@ export default function ProgressionsPage() {
 
             {/* Save Modal */}
             {showSaveModal && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
                     <div className="w-full max-w-md rounded-xl bg-card p-6 shadow-2xl">
                         <h3 className="mb-4 text-lg font-bold text-foreground">Lagre sekvens</h3>
                         <input

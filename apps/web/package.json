@@ -23,6 +23,7 @@
     "@repo/theory": "workspace:*",
     "@repo/ui": "workspace:*",
     "@repo/voicings": "workspace:*",
+    "lucide-react": "^0.563.0",
     "next": "16.0.10",
     "next-auth": "5.0.0-beta.30",
     "react": "^19.2.0",
