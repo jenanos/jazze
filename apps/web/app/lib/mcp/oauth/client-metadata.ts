@@ -145,21 +145,22 @@ export function validateClientMetadata(
     }
   }
 
-  const grantTypes = document.grant_types
+  const declaredGrantTypes = document.grant_types
     ? readStringArray(document.grant_types)
     : [...SUPPORTED_GRANT_TYPES];
-  if (!grantTypes) {
+  if (!declaredGrantTypes) {
     return reject("grant_types", "grant_types må være en liste med strenger.");
   }
 
-  for (const grantType of grantTypes) {
-    if (!(SUPPORTED_GRANT_TYPES as readonly string[]).includes(grantType)) {
-      return reject(
-        "grant_types",
-        `Kun ${SUPPORTED_GRANT_TYPES.join(" og ")} støttes.`,
-      );
-    }
-  }
+  // `grant_types` lists what the client is able to use, not what it demands.
+  // A CIMD client cannot tailor its document per server — ChatGPT's also lists
+  // `urn:ietf:params:oauth:grant-type:jwt-bearer` — so grant types we do not
+  // support are dropped (RFC 7591 lets the server replace requested values)
+  // rather than failing the whole client. The token endpoint refuses them
+  // regardless.
+  const grantTypes = declaredGrantTypes.filter((grantType) =>
+    (SUPPORTED_GRANT_TYPES as readonly string[]).includes(grantType),
+  );
 
   if (!grantTypes.includes("authorization_code")) {
     return reject(
