@@ -54,14 +54,18 @@ describe("validateClientMetadata", () => {
   });
 
   it("accepts ChatGPT's CIMD document, which prefers private_key_jwt but also offers none", () => {
-    // Verbatim from https://chatgpt.com/oauth/client.json (2026-11-06).
+    // Verbatim from https://chatgpt.com/oauth/client.json (2026-12-06).
     const chatGpt = {
       client_id: "https://chatgpt.com/oauth/client.json",
       client_uri: "https://chatgpt.com/",
       redirect_uris: ["https://chatgpt.com/connector_platform_oauth_redirect"],
       token_endpoint_auth_method: "private_key_jwt",
       token_endpoint_auth_methods_supported: ["none", "private_key_jwt"],
-      grant_types: ["authorization_code", "refresh_token"],
+      grant_types: [
+        "authorization_code",
+        "refresh_token",
+        "urn:ietf:params:oauth:grant-type:jwt-bearer",
+      ],
       response_types: ["code"],
       client_name: "ChatGPT",
       logo_uri: "https://persistent.oaistatic.com/sonic/misc/openai-logo.png",
@@ -105,6 +109,21 @@ describe("validateClientMetadata", () => {
     expect(!result.ok && result.rejection.field).toBe(
       "token_endpoint_auth_methods_supported",
     );
+  });
+
+  it("drops grant types it does not support but keeps the client", () => {
+    const result = validateClientMetadata({
+      ...validDocument,
+      grant_types: [
+        "authorization_code",
+        "client_credentials",
+        "urn:ietf:params:oauth:grant-type:jwt-bearer",
+      ],
+    });
+
+    expect(result.ok && result.metadata.grantTypes).toEqual([
+      "authorization_code",
+    ]);
   });
 
   it("rejects implicit flow and client credentials", () => {
