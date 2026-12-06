@@ -3,6 +3,9 @@
  * Run with: pnpm db:seed
  */
 
+import { Prisma } from "@prisma/client";
+import { chartFromLegacyLines } from "@repo/theory";
+
 import { prisma } from "./client";
 
 // Initial songs data (migrated from apps/web/app/charts/data.ts)
@@ -423,7 +426,9 @@ async function seed() {
                 artist: song.artist ?? null,
                 key: song.key ?? null,
                 notes: song.notes ?? null,
-                arrangement: song.arrangement ?? [],
+                arrangement: (song.arrangement ?? []).map((section) => ({
+                    section,
+                })),
             };
 
             await tx.song.create({
@@ -441,8 +446,9 @@ async function seed() {
                         id: `${song.id}-${section.id}`,
                         songId: song.id,
                         label: section.label,
-                        chordLines: section.chordLines ?? [],
-                        degreeLines: section.degreeLines ?? [],
+                        chart: chartFromLegacyLines(
+                            section.chordLines ?? [],
+                        ) as unknown as Prisma.InputJsonValue,
                         notes: section.notes ?? null,
                         orderIndex: index,
                     })),
@@ -453,8 +459,9 @@ async function seed() {
                         id: `${song.id}-${section.id}`,
                         songId: song.id,
                         label: section.label,
-                        chordLines: section.chordLines ?? [],
-                        degreeLines: section.degreeLines ?? [],
+                        chart: chartFromLegacyLines(
+                            section.chordLines ?? [],
+                        ) as unknown as Prisma.InputJsonValue,
                         notes: section.notes ?? null,
                         orderIndex: index,
                     })),

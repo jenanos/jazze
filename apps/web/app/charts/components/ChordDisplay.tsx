@@ -1,89 +1,94 @@
 import { useMemo } from "react";
+import {
+    beatsInBar,
+    DEFAULT_TIME_SIGNATURE,
+    getChordDegree,
+    NO_CHORD,
+    type Chart,
+    type ChartBar,
+} from "@repo/theory";
+
+export interface ChartChordRef {
+    row: number;
+    bar: number;
+    chord: number;
+}
 
 interface ChordDisplayProps {
-    chordLine: string;
-    degreeLine?: string;
+    chart: Chart;
+    /** The song's key, for degrees under the chords. */
+    songKey?: string;
+    /** The song's time signature; a section starts in it. */
+    timeSignature?: string | null;
     className?: string;
     onClick?: () => void;
-    onChordClick?: (chord: string, lineIndex: number, chordIndex: number, degree?: string) => void;
+    onChordClick?: (chord: string, at: ChartChordRef, degree?: string) => void;
+    /** Bars with the same chords as the bar before are drawn empty. */
     hideRepeats?: boolean;
+    /** Bars with the same chords as the bar before are drawn as %. */
     showAsPercent?: boolean;
 }
 
-// Matches time signatures like 3/4, 4/4, 5/4, 6/4, 6/8, 7/8, 12/8 etc.
-function isTimeSignature(token: string): boolean {
-    return /^\d+\/\d+$/.test(token);
+type BarView = {
+    bar: ChartBar;
+    beats: number;
+    /** Same chords as the bar before (written % or not). */
+    repeated: boolean;
+};
+
+function sameChords(a: ChartBar | undefined, b: ChartBar) {
+    if (!a || a.chords.length === 0 || a.chords.length !== b.chords.length) return false;
+    return a.chords.every(
+        (chord, index) => chord.symbol === b.chords[index]!.symbol && chord.beat === b.chords[index]!.beat,
+    );
 }
 
-/** Strip time signature tokens from a degree line so degree indices stay aligned with chords */
-function stripTimeSignatures(tokens: string[]): string[] {
-    return tokens.filter(t => !isTimeSignature(t));
+function beatColumn(beat: number, beats: number) {
+    return Math.min(Math.max(1, Math.round(beat)), beats);
 }
 
-type Token = { type: "chord"; chord: string; degree?: string; isRepeated: boolean; chordIndex: number } | { type: "timesig"; value: string };
+/**
+ * One grid column per beat. A beat with a chord is at least as wide as the
+ * chord, so chords never overlap; the rest share what is left.
+ */
+function beatColumns(bar: ChartBar, beats: number) {
+    const starts = new Set(bar.chords.map((chord) => beatColumn(chord.beat, beats)));
+    return Array.from({ length: beats }, (_, index) =>
+        starts.has(index + 1) ? "minmax(max-content, 1fr)" : "minmax(0, 1fr)",
+    ).join(" ");
+}
 
-export function ChordDisplay({ chordLine, degreeLine, className, onClick, onChordClick, hideRepeats, showAsPercent }: ChordDisplayProps) {
+/** A section's bars: one line per row on the sheet, chords placed on their beats. */
+export function ChordDisplay({
+    chart,
+    songKey,
+    timeSignature,
+    className = "",
+    onClick,
+    onChordClick,
+    hideRepeats,
+    showAsPercent,
+}: ChordDisplayProps) {
     const rows = useMemo(() => {
-        if (!chordLine) return [];
-        const cLines = chordLine.split('\n');
-        const dLines = degreeLine ? degreeLine.split('\n') : [];
+        let time = timeSignature || DEFAULT_TIME_SIGNATURE;
+        let previous: ChartBar | undefined;
+        return chart.rows.map((row) =>
+            row.map((bar): BarView => {
+                if (bar.time) time = bar.time;
+                const view = { bar, beats: beatsInBar(time), repeated: bar.simile === true || sameChords(previous, bar) };
+                previous = bar;
+                return view;
+            }),
+        );
+    }, [chart, timeSignature]);
 
-        let lastChord: string | undefined;
-
-        return cLines.map((line, lineIndex) => {
-            const rawTokens = line.split(/[\s|-]+/).filter(Boolean);
-            const rawDegrees = dLines[lineIndex]
-                ? dLines[lineIndex].split(/[\s|-]+/).filter(Boolean)
-                : [];
-            // Strip any time signatures that imported data may have put in degreeLines
-            const degrees = stripTimeSignatures(rawDegrees);
-
-            const tokens: Token[] = [];
-            let chordCount = 0;
-
-            rawTokens.forEach((token) => {
-                if (isTimeSignature(token)) {
-                    tokens.push({ type: "timesig", value: token });
-                } else {
-                    const chordIdx = chordCount;
-                    const prev = chordCount > 0
-                        ? (tokens.filter(t => t.type === "chord").pop() as Extract<Token, { type: "chord" }>).chord
-                        : lastChord;
-
-                    let isRepeated = false;
-                    let resolvedChord = token;
-
-                    if (token === "%") {
-                        resolvedChord = prev ?? token;
-                        isRepeated = true;
-                    } else if (prev !== undefined && token === prev) {
-                        isRepeated = true;
-                    }
-
-                    tokens.push({
-                        type: "chord",
-                        chord: resolvedChord,
-                        degree: degrees[chordIdx],
-                        isRepeated,
-                        chordIndex: chordIdx,
-                    });
-
-                    chordCount++;
-                    lastChord = resolvedChord;
-                }
-            });
-
-            return tokens;
-        });
-    }, [chordLine, degreeLine]);
-
-    if (!chordLine.trim()) {
+    if (chart.rows.length === 0) {
         return (
             <div
                 onClick={onClick}
                 className={`min-h-[80px] w-full rounded-md border-2 border-dashed border-border bg-muted p-4 text-center text-sm text-muted-foreground hover:border-primary/60 hover:bg-muted/80 ${className}`}
             >
-                Klikk for å legge til akkorder...
+                Klikk for å legge til takter...
             </div>
         );
     }
@@ -91,61 +96,121 @@ export function ChordDisplay({ chordLine, degreeLine, className, onClick, onChor
     return (
         <div
             onClick={onClick}
-            className={`flex flex-col gap-1.5 md:gap-2 md:rounded-md md:bg-muted md:p-3 min-h-[40px] md:min-h-[60px] cursor-pointer md:hover:bg-muted/80 md:ring-1 md:ring-border/60 w-max min-w-full ${className}`}
+            className={`flex flex-col gap-2 md:gap-3 md:rounded-md md:bg-muted md:p-3 cursor-pointer md:hover:bg-muted/80 md:ring-1 md:ring-border/60 ${className}`}
         >
             {rows.map((row, rowIndex) => (
-                <div key={rowIndex} className="flex min-w-max flex-nowrap items-center gap-2 min-h-[56px]">
-                    {row.length > 0 ? (
-                        row.map((token, tokenIndex) => {
-                            if (token.type === "timesig") {
-                                const [num, den] = token.value.split("/");
-                                return (
-                                    <div
-                                        key={`ts-${rowIndex}-${tokenIndex}`}
-                                        onClick={(e) => e.stopPropagation()}
-                                        className="flex flex-col items-center justify-center px-1.5 py-1 rounded bg-muted-foreground/10 ring-1 ring-border/40 select-none cursor-default"
-                                        title={`Taktart: ${token.value}`}
-                                    >
-                                        <span className="text-[10px] font-bold leading-tight text-muted-foreground">{num}</span>
-                                        <div className="w-3 border-t border-muted-foreground/50" />
-                                        <span className="text-[10px] font-bold leading-tight text-muted-foreground">{den}</span>
-                                    </div>
-                                );
+                <div key={rowIndex} className="flex flex-wrap items-stretch gap-y-2">
+                    {row.map((view, barIndex) => (
+                        <Bar
+                            key={barIndex}
+                            view={view}
+                            last={barIndex === row.length - 1}
+                            songKey={songKey}
+                            hideRepeats={hideRepeats}
+                            showAsPercent={showAsPercent}
+                            onChordClick={
+                                onChordClick
+                                    ? (symbol, chordIndex, degree) =>
+                                          onChordClick(symbol, { row: rowIndex, bar: barIndex, chord: chordIndex }, degree)
+                                    : undefined
                             }
-
-                            const { chord, degree, isRepeated, chordIndex } = token;
-
-                            if (isRepeated && hideRepeats) return null;
-
-                            const displayChord = isRepeated && showAsPercent ? "%" : chord;
-
-                            return (
-                                <div
-                                    key={`${chord}-${rowIndex}-${tokenIndex}`}
-                                    onClick={(e) => {
-                                        if (onChordClick) {
-                                            e.stopPropagation();
-                                            onChordClick(chord, rowIndex, chordIndex, degree);
-                                        }
-                                    }}
-                                    className={`flex flex-col gap-1 items-center justify-center p-2 rounded-lg bg-card shadow-sm ring-1 ring-border/60 transition-transform hover:-translate-y-0.5 hover:shadow-md ${onChordClick ? 'cursor-pointer hover:ring-primary/60' : ''} ${isRepeated ? 'opacity-40' : ''}`}
-                                >
-                                    <span className="font-bold text-foreground">
-                                        {displayChord}
-                                    </span>
-                                    {degree && !isRepeated && (
-                                        <span className="text-xs font-medium text-primary">
-                                            {degree}
-                                        </span>
-                                    )}
-                                </div>
-                            );
-                        })
-                    ) : (
-                        <div className="h-14 border border-transparent" />
-                    )}
+                        />
+                    ))}
                 </div>
             ))}
+        </div>
+    );
+}
+
+function Bar({
+    view,
+    last,
+    songKey,
+    hideRepeats,
+    showAsPercent,
+    onChordClick,
+}: {
+    view: BarView;
+    last: boolean;
+    songKey?: string;
+    hideRepeats?: boolean;
+    showAsPercent?: boolean;
+    onChordClick?: (symbol: string, chordIndex: number, degree?: string) => void;
+}) {
+    const { bar, beats, repeated } = view;
+    const asPercent = repeated && (showAsPercent || bar.simile) && !hideRepeats;
+    const hidden = repeated && hideRepeats;
+
+    return (
+        <div
+            className={`relative flex min-w-[4.5rem] flex-1 basis-[4.5rem] flex-col border-l-2 border-foreground/25 pl-1.5 pr-1 ${
+                last ? "border-r-2" : ""
+            } ${bar.repeatStart ? "border-l-4 border-l-foreground/60" : ""} ${bar.repeatEnd ? "border-r-4 border-r-foreground/60" : ""}`}
+            title={bar.text}
+        >
+            {/* Over the bar: volta, time signature, text */}
+            <div className="flex min-h-[1.1rem] items-center gap-1 text-[10px] leading-tight text-muted-foreground">
+                {bar.ending !== undefined && (
+                    <span className="rounded-sm border-l border-t border-foreground/40 px-1 font-semibold text-foreground/70">
+                        {bar.ending}.
+                    </span>
+                )}
+                {bar.time && (
+                    <span className="rounded bg-muted-foreground/10 px-1 font-bold" title={`Taktart: ${bar.time}`}>
+                        {bar.time}
+                    </span>
+                )}
+                {bar.text && <span className="truncate italic">{bar.text}</span>}
+            </div>
+
+            <div className="flex min-h-[2.75rem] items-center">
+                {bar.repeatStart && <span className="mr-1 text-xs font-bold text-foreground/60">:</span>}
+                {asPercent ? (
+                    <span className="w-full text-center text-lg font-bold text-muted-foreground">%</span>
+                ) : hidden ? (
+                    <span className="w-full" />
+                ) : (
+                    <div
+                        className="grid w-full items-center gap-x-1"
+                        style={{ gridTemplateColumns: beatColumns(bar, beats) }}
+                    >
+                        {bar.chords.map((chord, chordIndex) => {
+                            const isNoChord = chord.symbol === NO_CHORD;
+                            const degree = !isNoChord && songKey ? (getChordDegree(chord.symbol, songKey) ?? undefined) : undefined;
+                            const start = beatColumn(chord.beat, beats);
+                            return (
+                                <button
+                                    key={chordIndex}
+                                    type="button"
+                                    disabled={isNoChord || !onChordClick}
+                                    onClick={(event) => {
+                                        if (!onChordClick || isNoChord) return;
+                                        event.stopPropagation();
+                                        onChordClick(chord.symbol, chordIndex, degree);
+                                    }}
+                                    style={{ gridColumn: start }}
+                                    className={`flex min-w-0 flex-col items-start rounded px-0.5 text-left ${
+                                        onChordClick && !isNoChord ? "cursor-pointer hover:bg-primary/10" : "cursor-default"
+                                    } ${repeated ? "opacity-50" : ""}`}
+                                >
+                                    <span className="whitespace-nowrap text-sm font-bold text-foreground md:text-base">
+                                        {chord.symbol}
+                                    </span>
+                                    {degree && !repeated && (
+                                        <span className="text-[10px] font-medium text-primary md:text-xs">{degree}</span>
+                                    )}
+                                </button>
+                            );
+                        })}
+                    </div>
+                )}
+                {bar.repeatEnd && <span className="ml-1 text-xs font-bold text-foreground/60">:</span>}
+            </div>
+            {bar.repeatEnd && bar.repeatTimes && (
+                <span className="absolute -top-0.5 right-1 text-[10px] font-semibold text-foreground/70">
+                    x{bar.repeatTimes}
+                </span>
+            )}
         </div>
     );
 }

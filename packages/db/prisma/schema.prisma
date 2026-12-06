@@ -113,8 +113,14 @@ model Song {
   /// Capo fret the guitarist plays the song with; null means no capo chosen.
   /// Chords stay as written (sounding pitch); the capo page shows the shapes.
   capo        Int?
+  /// Beats per minute, as on the sheet (♩ = 102); null when not given.
+  tempo         Int?
+  /// The song's time signature, e.g. "4/4"; null means 4/4. A bar can change it.
+  timeSignature String?   @map("time_signature")
   notes       String?
-  arrangement String[]  @default([])
+  /// Play order: [{ "section": "<section id>", "note"?: "2. runde kick og gitar" }].
+  /// A section can appear several times. See docs/decisions/0003.
+  arrangement Json      @default("[]")
   visibility  String    @default("private") // "private" | "group" | "shared"
   userId      String?   @map("user_id")
   groupId     String?   @map("group_id")
@@ -133,7 +139,12 @@ model Section {
   songId      String   @map("song_id")
   label       String
   description String?
+  /// The section's bars (Chart from @repo/theory, versioned JSON). Null on
+  /// sections saved before bars: they are read from chordLines.
+  chart       Json?
+  /// Legacy: chord lines from before bars. Emptied when the section is saved.
   chordLines  String[] @default([]) @map("chord_lines")
+  /// Legacy: degrees are computed from the chords now.
   degreeLines String[] @default([]) @map("degree_lines")
   notes       String?
   orderIndex  Int      @map("order_index")
@@ -174,7 +185,7 @@ model OriginalSong {
   artist      String?
   key         String?
   notes       String?
-  arrangement String[]          @default([])
+  arrangement Json              @default("[]")
   createdAt   DateTime          @default(now()) @map("created_at")
   sections    OriginalSection[]
 
@@ -186,6 +197,7 @@ model OriginalSection {
   songId      String       @map("song_id")
   label       String
   description String?
+  chart       Json?
   chordLines  String[]     @default([]) @map("chord_lines")
   degreeLines String[]     @default([]) @map("degree_lines")
   notes       String?

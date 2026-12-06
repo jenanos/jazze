@@ -1,6 +1,12 @@
 import {
   buildDiatonicChords,
+  chartChords,
   CHORD_PROGRESSIONS,
+  formatChartText,
+  mapChartChords,
+  parseChartText,
+  transposeChart,
+  type Chart,
   getAllTags,
   getChordDegree,
   getScale,
@@ -9,16 +15,13 @@ import {
   prefersFlatsForKey,
   SCALES,
   suggestSubstitutions,
-  transposeChordLine,
   transposeProgression,
   type ChordRichnessProfile,
   type ModeId,
 } from "@repo/theory";
 import {
-  chordsFromLines,
   DEFAULT_MAX_CAPO,
   getVoicingsForChord,
-  mapChordTokens,
   MAX_CAPO,
   planCapo,
   type CapoShape,
@@ -202,8 +205,32 @@ const getScaleTool = defineTool({
   },
 });
 
-function isTimeSignature(token: string) {
-  return /^\d+\/\d+$/.test(token);
+const barsInputSchema = z
+  .array(z.string().max(1000))
+  .min(1)
+  .max(64)
+  .describe(
+    "Bars in Jazze's bar notation, one string per row, as get-song returns them, e.g. «|: F | C | Gm | B♭maj7 :|».",
+  );
+
+const timeSignatureInputSchema = z
+  .string()
+  .max(10)
+  .optional()
+  .describe("The song's time signature, when it is not 4/4.");
+
+/** Parses bar notation; a mistake is a validation error naming the row. */
+function parseBarsOrThrow(bars: string[], timeSignature?: string): Chart {
+  const result = parseChartText(bars, { timeSignature });
+  if (!result.ok) {
+    throw new ApplicationError(
+      "VALIDATION_ERROR",
+      result.errors
+        .map((error) => `Rad ${error.row + 1}: ${error.message}`)
+        .join(" "),
+    );
+  }
+  return result.chart;
 }
 
 const analyzeChordsTool = defineTool({
@@ -211,13 +238,16 @@ const analyzeChordsTool = defineTool({
   scope: null,
   title: "Analyze chords",
   description:
-    "Turns chord lines into roman numeral degree lines in a key, the same analysis the chart editor uses. Use it to fill a section's degreeLines. Time signatures are skipped, % repeats the previous chord, and a chord that cannot be analysed gives «?».",
+    "Writes a section's bars as roman numeral degrees in a key, the same analysis the chart shows, e.g. «| ii7 | V7 | Imaj7 |». Use it to check a transcription or to talk about the harmony; degrees are not stored. A chord that cannot be analysed gives «?».",
   inputSchema: {
     key: keySchema,
-    chordLines: z.array(z.string().max(1000)).min(1).max(64),
+    bars: barsInputSchema,
+    timeSignature: timeSignatureInputSchema,
   },
   outputSchema: {
-    degreeLines: z.array(z.string()),
+    degrees: z
+      .array(z.string())
+      .describe("The bars with every chord replaced by its degree."),
     unanalyzedChords: z
       .array(z.string())
       .describe(
@@ -225,30 +255,22 @@ const analyzeChordsTool = defineTool({
       ),
   },
   annotations: READ,
-  handler: async ({ key, chordLines }) => {
+  handler: async ({ key, bars, timeSignature }) => {
     const parsed = parseKeyOrThrow(key);
     const keyString = `${parsed.tonic} ${parsed.mode}`;
+    const chart = parseBarsOrThrow(bars, timeSignature);
     const unanalyzed = new Set<string>();
-    let previous: string | undefined;
 
-    const degreeLines = chordLines.map((line) =>
-      line
-        .split(/[\s|-]+/)
-        .filter(Boolean)
-        .filter((token) => !isTimeSignature(token))
-        .map((token) => {
-          const chord = token === "%" ? previous : token;
-          previous = chord;
-          const degree = chord ? getChordDegree(chord, keyString) : null;
-          if (!degree) unanalyzed.add(token);
-          return degree ?? "?";
-        })
-        .join(" - "),
-    );
+    const degreeChart = mapChartChords(chart, (symbol) => {
+      const degree = getChordDegree(symbol, keyString);
+      if (!degree) unanalyzed.add(symbol);
+      return degree ?? "?";
+    });
+    const degrees = formatChartText(degreeChart, { timeSignature });
 
     return toolSuccess(
-      { degreeLines, unanalyzedChords: [...unanalyzed] },
-      degreeLines.join("\n"),
+      { degrees, unanalyzedChords: [...unanalyzed] },
+      degrees.join("\n"),
     );
   },
 });
@@ -258,29 +280,31 @@ const transposeChordsTool = defineTool({
   scope: null,
   title: "Transpose chords",
   description:
-    "Transposes chord lines from one key to another, keeping separators and time signatures. Degree lines stay the same, since they are relative to the key.",
+    "Transposes a section's bars from one key to another, keeping bars, repeats, time signatures and text. Send each section's bars and store the result with update-song-section, then set the new key with update-song.",
   inputSchema: {
     fromKey: keySchema,
     toKey: keySchema,
-    chordLines: z.array(z.string().max(1000)).min(1).max(64),
+    bars: barsInputSchema,
+    timeSignature: timeSignatureInputSchema,
   },
   outputSchema: {
     toKey: z.string(),
     semitones: z.number().int(),
-    chordLines: z.array(z.string()),
+    bars: z.array(z.string()),
   },
   annotations: READ,
-  handler: async ({ fromKey, toKey, chordLines }) => {
+  handler: async ({ fromKey, toKey, bars, timeSignature }) => {
     const from = parseKeyOrThrow(fromKey);
     const to = parseKeyOrThrow(toKey);
     const semitones =
       (parseNoteName(to.tonic) - parseNoteName(from.tonic) + 12) % 12;
     const useFlats = prefersFlatsForKey(to.tonic, to.mode);
-    const transposed = chordLines.map((line) =>
-      transposeChordLine(line, semitones, useFlats),
+    const transposed = formatChartText(
+      transposeChart(parseBarsOrThrow(bars, timeSignature), semitones, useFlats),
+      { timeSignature },
     );
     return toolSuccess(
-      { toKey: `${to.tonic} ${to.mode}`, semitones, chordLines: transposed },
+      { toKey: `${to.tonic} ${to.mode}`, semitones, bars: transposed },
       transposed.join("\n"),
     );
   },
@@ -512,15 +536,16 @@ const suggestCapoTool = defineTool({
   scope: null,
   title: "Suggest capo",
   description:
-    "For a guitarist who prefers open chords: finds the capo fret where a song's chords can be played with the most open shapes (no barre), and which shape each chord becomes there, e.g. Fm with capo 1 is played as Em. Give the chords exactly as written in the sheet music. Every capo from 0 to maxCapo is scored; options lists the best first. Frets are relative to the capo, so they are the grips the user knows without one. Use the same chord lines you store in a song, then save the chosen fret as the song's capo.",
+    "For a guitarist who prefers open chords: finds the capo fret where a song's chords can be played with the most open shapes (no barre), and which shape each chord becomes there, e.g. Fm with capo 1 is played as Em. Give the chords exactly as written in the sheet music. Every capo from 0 to maxCapo is scored; options lists the best first. Frets are relative to the capo, so they are the grips the user knows without one. Use the same bars you store in a song, then save the chosen fret as the song's capo.",
   inputSchema: {
-    chordLines: z
+    bars: z
       .array(z.string().max(1000))
       .min(1)
       .max(300)
       .describe(
-        "Chord lines as in a song section, e.g. «Fm - B♭m - E♭ - A♭». Time signatures, % and C-7 for Cm7 are understood. Send the rows in play order, repeating sections as the arrangement does, so chords played often weigh more.",
+        "Bars in Jazze's bar notation, e.g. «| Fm | B♭m | E♭ | A♭ |». C-7 for Cm7 is understood. Send the rows in play order, repeating sections as the arrangement does, so chords played often weigh more.",
       ),
+    timeSignature: timeSignatureInputSchema,
     maxCapo: z
       .number()
       .int()
@@ -544,9 +569,9 @@ const suggestCapoTool = defineTool({
     shapes: z
       .array(capoShapeSchema)
       .describe("One per distinct chord, in order of first appearance."),
-    shapeLines: z
+    shapeBars: z
       .array(z.string())
-      .describe("chordLines with every chord replaced by its shape at capo."),
+      .describe("The bars with every chord replaced by its shape at capo."),
     options: z
       .array(
         z.object({
@@ -567,11 +592,12 @@ const suggestCapoTool = defineTool({
       .describe("Every capo considered, best first."),
     unrecognized: z
       .array(z.string())
-      .describe("Tokens that are not chords, e.g. N.C. or x2. Check them."),
+      .describe("Chords Jazze cannot read. Check them."),
   },
   annotations: READ,
-  handler: async ({ chordLines, maxCapo, capo }) => {
-    const plan = planCapo(chordsFromLines(chordLines), {
+  handler: async ({ bars, timeSignature, maxCapo, capo }) => {
+    const chart = parseBarsOrThrow(bars, timeSignature);
+    const plan = planCapo(chartChords(chart), {
       maxCapo: Math.max(maxCapo ?? DEFAULT_MAX_CAPO, capo ?? 0),
     });
     const chosenCapo = capo ?? plan.recommendedCapo;
@@ -582,8 +608,9 @@ const suggestCapoTool = defineTool({
     const byOriginal = new Map(
       chosen.shapes.map((shape) => [shape.original, shape.shape]),
     );
-    const shapeLines = chordLines.map((line) =>
-      mapChordTokens(line, (token) => byOriginal.get(token) ?? token),
+    const shapeBars = formatChartText(
+      mapChartChords(chart, (symbol) => byOriginal.get(symbol) ?? symbol),
+      { timeSignature },
     );
 
     const options = [...plan.options]
@@ -607,7 +634,7 @@ const suggestCapoTool = defineTool({
         recommendedCapo: plan.recommendedCapo,
         capo: chosenCapo,
         shapes: chosen.shapes.map(serializeCapoShape),
-        shapeLines,
+        shapeBars,
         options,
         unrecognized: plan.unrecognized,
       },

@@ -1,11 +1,13 @@
 "use client";
 
 import { Section } from "../data";
+import type { ChartChordRef } from "./ChordDisplay";
 import { SectionItem } from "./SectionItem";
 
 interface SectionListProps {
   sections: Section[];
   songKey?: string;
+  timeSignature?: string | null;
   layoutMode?: "multi" | "single";
   hideRepeats?: boolean;
   showAsPercent?: boolean;
@@ -15,8 +17,7 @@ interface SectionListProps {
   onChordClick?: (
     chord: string,
     sectionId: string,
-    lineIndex: number,
-    chordIndex: number,
+    at: ChartChordRef,
     degree?: string,
   ) => void;
 }
@@ -24,6 +25,7 @@ interface SectionListProps {
 export function SectionList({
   sections,
   songKey,
+  timeSignature,
   layoutMode = "multi",
   hideRepeats,
   showAsPercent,
@@ -69,6 +71,7 @@ export function SectionList({
             <SectionItem
               section={section}
               songKey={songKey}
+              timeSignature={timeSignature}
               hideRepeats={hideRepeats}
               showAsPercent={showAsPercent}
               onUpdate={onUpdate}

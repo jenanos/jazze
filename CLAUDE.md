@@ -57,6 +57,7 @@ To run a single test file: `pnpm --filter @repo/theory vitest run tests/<file>.t
 - **`chord_richness.ts`** — `ChordRichnessProfile` type ("triad" | "seventh" | "jazz") controls chord complexity throughout the app
 - **`progressions.ts`** — 40+ curated progressions (modal, blues, jazz, pop) with roman numerals, descriptions, weights
 - **`data.ts`** — Modal signatures, function groups, enharmonic mappings
+- **`chart.ts`** — `Chart`, the bars of a song section (versioned JSON in `sections.chart`), and the bar notation people and MCP write (`parseChartText` / `formatChartText`, e.g. `|: F | C . . Gm :| x2`). Chords are stored as written; degrees are computed. See `docs/decisions/0003-takter-i-seksjoner.md`
 
 ### `packages/voicings`
 
@@ -75,6 +76,8 @@ Voicings stored as `{ [chordSymbol]: Array<{ name, frets }> }` in `index.ts`. Fr
 ### Database models (Prisma)
 
 Song, Section, OriginalSong, OriginalSection, SavedProgression
+
+A section's bars are `Section.chart` (JSON, read with `readSectionChart` from `@repo/db`, which falls back to the legacy `chordLines` for sections saved before bars). `Song.arrangement` is JSON: `[{ section, note? }]`.
 
 ## Application Layer & MCP
 

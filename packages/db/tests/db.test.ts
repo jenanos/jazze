@@ -9,6 +9,10 @@ import {
   visibilitySchema,
   groupCreateSchema,
   groupMemberAddSchema,
+  arrangementInputSchema,
+  chartSchema,
+  readArrangement,
+  readSectionChart,
 } from "../src";
 
 describe("db validation and mapping", () => {
@@ -39,8 +43,11 @@ describe("db validation and mapping", () => {
       title: "Song",
       artist: "Artist",
       key: "C",
+      capo: null,
+      tempo: 102,
+      timeSignature: null,
       notes: null,
-      arrangement: ["verse"],
+      arrangement: [{ section: "verse", note: "2. runde kick" }],
       visibility: "private",
       userId: "user-1",
       groupId: null,
@@ -51,6 +58,8 @@ describe("db validation and mapping", () => {
           id: "song-1-verse",
           songId: "song-1",
           label: "Verse",
+          description: null,
+          chart: null,
           chordLines: ["C - F"],
           degreeLines: ["I - IV"],
           notes: null,
@@ -60,6 +69,17 @@ describe("db validation and mapping", () => {
     });
 
     expect(response.sections[0]?.id).toBe("verse");
+    // Sections saved before bars are read from their chord lines.
+    expect(response.sections[0]?.chart.rows).toEqual([
+      [
+        { chords: [{ symbol: "C", beat: 1 }] },
+        { chords: [{ symbol: "F", beat: 1 }] },
+      ],
+    ]);
+    expect(response.arrangement).toEqual([
+      { section: "verse", note: "2. runde kick" },
+    ]);
+    expect(response.tempo).toBe(102);
     expect(response.visibility).toBe("private");
     expect(response.userId).toBe("user-1");
     expect(response.groupId).toBeNull();
@@ -190,5 +210,46 @@ describe("db validation and mapping", () => {
       email: "member@example.com",
     });
     expect(parsed.role).toBe("member");
+  });
+});
+
+describe("stored chart and arrangement", () => {
+  it("reads a stored chart and falls back to chord lines", () => {
+    const chart = { version: 1, rows: [[{ chords: [{ symbol: "G", beat: 1 }] }]] };
+    expect(readSectionChart({ chart, chordLines: ["C"] })).toEqual(chart);
+    expect(readSectionChart({ chart: null, chordLines: ["C"] }).rows).toHaveLength(1);
+    // A chart that does not validate is not trusted.
+    expect(
+      readSectionChart({ chart: { version: 99 }, chordLines: [] }).rows,
+    ).toEqual([]);
+  });
+
+  it("reads arrangements old and new", () => {
+    expect(readArrangement(["intro", { section: "vers", note: "x" }, 3])).toEqual([
+      { section: "intro" },
+      { section: "vers", note: "x" },
+    ]);
+    expect(readArrangement(null)).toEqual([]);
+  });
+
+  it("accepts bare ids and entries as arrangement input", () => {
+    expect(
+      arrangementInputSchema.parse(["intro", { section: "vers", note: "" }]),
+    ).toEqual([{ section: "intro" }, { section: "vers" }]);
+  });
+
+  it("validates charts from clients", () => {
+    expect(
+      chartSchema.safeParse({
+        version: 1,
+        rows: [[{ chords: [], time: "7/9" }]],
+      }).success,
+    ).toBe(false);
+    expect(
+      chartSchema.safeParse({
+        version: 1,
+        rows: [[{ chords: [{ symbol: "C", beat: 1 }], time: "3/4" }]],
+      }).success,
+    ).toBe(true);
   });
 });
