@@ -2,23 +2,24 @@
 
 import { useState } from "react";
 import { Section } from "../data";
-import { ChordDisplay } from "./ChordDisplay";
+import { ChordDisplay, type ChartChordRef } from "./ChordDisplay";
 import { ChordEditor } from "@repo/ui/chord-editor";
 import { getSectionColorClass } from "../utils/sectionColor";
 
 interface SectionItemProps {
     section: Section;
     songKey?: string;
+    timeSignature?: string | null;
     hideRepeats?: boolean;
     showAsPercent?: boolean;
     onUpdate?: (id: string, updates: Partial<Section>) => void;
     onDelete?: (id: string) => void;
-    onChordClick?: (chord: string, sectionId: string, lineIndex: number, chordIndex: number, degree?: string) => void;
+    onChordClick?: (chord: string, sectionId: string, at: ChartChordRef, degree?: string) => void;
 }
 
 const PRESET_SECTIONS = ["Intro", "Vers", "Pre-chorus", "Refreng", "Bridge", "Mellomspill", "Outro"];
 
-export function SectionItem({ section, songKey, hideRepeats, showAsPercent, onUpdate, onDelete, onChordClick }: SectionItemProps) {
+export function SectionItem({ section, songKey, timeSignature, hideRepeats, showAsPercent, onUpdate, onDelete, onChordClick }: SectionItemProps) {
     const [isEditing, setIsEditing] = useState(false);
     const [showNotes, setShowNotes] = useState(false);
     const [isCustomLabel, setIsCustomLabel] = useState(() => {
@@ -28,8 +29,6 @@ export function SectionItem({ section, songKey, hideRepeats, showAsPercent, onUp
     // custom mode — not when a section mounts with an existing custom label
     // (that would steal focus and scroll the page on song load).
     const [autoFocusCustomLabel, setAutoFocusCustomLabel] = useState(false);
-
-    const chordText = section.chordLines.join("\n");
 
     const isReadonly = !onUpdate;
 
@@ -206,8 +205,9 @@ export function SectionItem({ section, songKey, hideRepeats, showAsPercent, onUp
                     <div className="min-w-0 flex-1">
                         <div className="flex flex-col gap-2">
                             <ChordDisplay
-                                chordLine={chordText}
-                                degreeLine={section.degreeLines ? section.degreeLines.join("\n") : ""}
+                                chart={section.chart}
+                                songKey={songKey}
+                                timeSignature={timeSignature}
                                 className="w-full"
                                 hideRepeats={hideRepeats}
                                 showAsPercent={showAsPercent}
@@ -216,7 +216,7 @@ export function SectionItem({ section, songKey, hideRepeats, showAsPercent, onUp
                                         setIsEditing(true);
                                     }
                                 }}
-                                onChordClick={onChordClick ? (c, li, ci, d) => onChordClick(c, section.id, li, ci, d) : undefined}
+                                onChordClick={onChordClick ? (c, at, d) => onChordClick(c, section.id, at, d) : undefined}
                             />
                             {section.notes && showNotes && (
                                 <div className="rounded border border-border bg-muted px-2 py-1.5 md:px-3 md:py-2 text-xs md:text-sm italic text-muted-foreground">
@@ -246,13 +246,11 @@ export function SectionItem({ section, songKey, hideRepeats, showAsPercent, onUp
                         <div className="max-h-[80vh] overflow-y-auto p-4">
                             <div className="flex flex-col gap-4">
                                 <ChordEditor
-                                    initialChords={chordText}
+                                    initialChart={section.chart}
                                     songKey={songKey}
-                                    onSave={(chords, degrees) => {
-                                        onUpdate(section.id, {
-                                            chordLines: chords,
-                                            degreeLines: degrees,
-                                        });
+                                    timeSignature={timeSignature}
+                                    onSave={(chart) => {
+                                        onUpdate(section.id, { chart });
                                         setIsEditing(false);
                                     }}
                                     onCancel={() => setIsEditing(false)}

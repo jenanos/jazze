@@ -1,9 +1,11 @@
 "use client";
 
 import { useState, useCallback, useEffect } from "react";
-import { Song, Section } from "../data";
+import { Song, Section, type ArrangementEntry } from "../data";
+import type { ChartChordRef } from "./ChordDisplay";
 import { Timeline } from "./Timeline";
 import { SectionList } from "./SectionList";
+import { SongFiles } from "./SongFiles";
 import {
   suggestSubstitutions,
   buildDiatonicChords,
@@ -12,6 +14,10 @@ import {
   TONIC_OPTIONS,
   SCALES,
   transposeSongSections,
+  chartChordPositions,
+  chartMeterProblems,
+  emptyChart,
+  replaceChartChord,
   DEFAULT_CHORD_RICHNESS_PROFILE,
   type SubstitutionSuggestion,
   type DiatonicChord,
@@ -39,6 +45,14 @@ interface SongViewProps {
 interface TimelineItem {
   id: string; // Unique ID for dnd
   sectionId: string;
+  /** Applies to this play of the section only. */
+  note?: string;
+}
+
+function toArrangement(items: TimelineItem[]): ArrangementEntry[] {
+  return items.map((item) =>
+    item.note ? { section: item.sectionId, note: item.note } : { section: item.sectionId },
+  );
 }
 
 // Simple ID generator that works everywhere
@@ -46,12 +60,7 @@ function generateId() {
   return Math.random().toString(36).substring(2, 9);
 }
 
-// Matches inline time signatures like 4/4, 6/8 — these are rendered by
-// ChordDisplay but do not count as chords, so every chord-index computation
-// here must skip them to stay aligned with ChordDisplay's chordIndex.
-function isTimeSignature(token: string): boolean {
-  return /^\d+\/\d+$/.test(token);
-}
+const TIME_SIGNATURE_OPTIONS = ["2/4", "3/4", "4/4", "5/4", "6/4", "6/8", "7/8", "9/8", "12/8"];
 
 const HARMONY_SCALES = SCALES.filter((s) => s.isHarmony);
 
@@ -65,9 +74,10 @@ export function SongView({
   // Because "key={song.id}" is used in the parent, this component is
   // freshly mounted for each song, guaranteeing correct initialization.
   const [timelineItems, setTimelineItems] = useState<TimelineItem[]>(() =>
-    song.arrangement.map((sectionId) => ({
+    song.arrangement.map((entry) => ({
       id: generateId(),
-      sectionId,
+      sectionId: entry.section,
+      note: entry.note,
     })),
   );
 
@@ -77,7 +87,7 @@ export function SongView({
       // Sync back to song model
       onChange({
         ...song,
-        arrangement: newItems.map((i) => i.sectionId),
+        arrangement: toArrangement(newItems),
       });
     },
     [song, onChange],
@@ -98,8 +108,7 @@ export function SongView({
     const newSection: Section = {
       id,
       label: "Vers", // Settes som default for å gi en nyttig start-state
-      chordLines: [],
-      degreeLines: [],
+      chart: emptyChart(),
     };
     const newSections = [...song.sections, newSection];
     // Ensure new sections go into arrangement automatically
@@ -110,14 +119,16 @@ export function SongView({
     onChange({
       ...song,
       sections: newSections,
-      arrangement: [...song.arrangement, id],
+      arrangement: [...song.arrangement, { section: id }],
     });
   };
 
   const deleteSection = (id: string) => {
     const newSections = song.sections.filter((s) => s.id !== id);
     // Remove all instances from arrangement
-    const newArrangement = song.arrangement.filter((sId) => sId !== id);
+    const newArrangement = song.arrangement.filter(
+      (entry) => entry.section !== id,
+    );
     const newTimelineItems = timelineItems.filter(
       (item) => item.sectionId !== id,
     );
@@ -130,7 +141,37 @@ export function SongView({
     const newItem = { id: generateId(), sectionId };
     const newItems = [...timelineItems, newItem];
     setTimelineItems(newItems);
-    onChange({ ...song, arrangement: newItems.map((i) => i.sectionId) });
+    onChange({ ...song, arrangement: toArrangement(newItems) });
+  };
+
+  const updateArrangementNote = (itemId: string, note: string) => {
+    const newItems = timelineItems.map((item) =>
+      item.id === itemId ? { ...item, note: note || undefined } : item,
+    );
+    setTimelineItems(newItems);
+    onChange({ ...song, arrangement: toArrangement(newItems) });
+  };
+
+  const updateTempo = (value: string) => {
+    const tempo = Number.parseInt(value, 10);
+    onChange({
+      ...song,
+      tempo: Number.isFinite(tempo) && tempo >= 20 && tempo <= 400 ? tempo : null,
+    });
+  };
+
+  const updateTimeSignature = (value: string) => {
+    // Chords past the new bar length could not be written and would be lost.
+    for (const section of song.sections) {
+      const problems = chartMeterProblems(section.chart, { timeSignature: value });
+      if (problems.length > 0) {
+        window.alert(
+          `Kan ikke bytte til ${value}: «${section.label}» har takter som ikke passer (${problems[0]!.message}). Rett taktene først, eller gi dem egen taktart.`,
+        );
+        return;
+      }
+    }
+    onChange({ ...song, timeSignature: value === "4/4" ? null : value });
   };
 
   const updateTitle = (newTitle: string) => {
@@ -224,7 +265,7 @@ export function SongView({
           self.findIndex(
             (s) =>
               s.label === section.label &&
-              s.chordLines.join("\n") === section.chordLines.join("\n"),
+              JSON.stringify(s.chart) === JSON.stringify(section.chart),
           ),
       )
     : displaySong.sections;
@@ -233,8 +274,7 @@ export function SongView({
   type SelectedChordState = {
     symbol: string;
     sectionId: string;
-    lineIndex: number;
-    chordIndex: number;
+    at: ChartChordRef;
     suggestions: SubstitutionSuggestion[];
   };
   const [selectedChord, setSelectedChord] = useState<SelectedChordState | null>(
@@ -245,8 +285,7 @@ export function SongView({
     (
       chordSymbol: string,
       sectionId: string,
-      lineIndex: number,
-      chordIndex: number,
+      at: ChartChordRef,
       degree?: string,
     ) => {
       const songKey = song.key;
@@ -305,23 +344,19 @@ export function SongView({
 
       const targetChord = resolveDiatonicChord(chordSymbol, degree);
 
+      // The chord that follows in the section, for approach chords.
       const section = song.sections.find((s) => s.id === sectionId);
-      const chordLine = section?.chordLines[lineIndex] ?? "";
-      const degreeLine = section?.degreeLines?.[lineIndex] ?? "";
-
-      const lineChords = chordLine
-        .split(/[\s|-]+/)
-        .filter(Boolean)
-        .filter((token) => !isTimeSignature(token));
-      const lineDegrees = degreeLine
-        .split(/[\s|-]+/)
-        .filter(Boolean)
-        .filter((token) => !isTimeSignature(token));
-
-      const nextChordSymbol = lineChords[chordIndex + 1];
-      const nextChordDegree = lineDegrees[chordIndex + 1];
+      const positions = section ? chartChordPositions(section.chart) : [];
+      const index = positions.findIndex(
+        (position) =>
+          position.row === at.row &&
+          position.bar === at.bar &&
+          position.chord === at.chord,
+      );
+      const nextChordSymbol =
+        index >= 0 ? positions[index + 1]?.symbol : undefined;
       const nextChord = nextChordSymbol
-        ? resolveDiatonicChord(nextChordSymbol, nextChordDegree)
+        ? resolveDiatonicChord(nextChordSymbol)
         : undefined;
 
       if (targetChord) {
@@ -340,8 +375,7 @@ export function SongView({
         setSelectedChord({
           symbol: chordSymbol,
           sectionId,
-          lineIndex,
-          chordIndex,
+          at,
           suggestions,
         });
       } else {
@@ -353,8 +387,7 @@ export function SongView({
         setSelectedChord({
           symbol: chordSymbol,
           sectionId,
-          lineIndex,
-          chordIndex,
+          at,
           suggestions: [],
         });
       }
@@ -365,50 +398,19 @@ export function SongView({
   const handleApplySubstitution = useCallback(
     (substitution: SubstitutionSuggestion) => {
       if (!selectedChord) return;
-      const { sectionId, lineIndex, chordIndex } = selectedChord;
+      const { sectionId, at } = selectedChord;
 
       const section = song.sections.find((s) => s.id === sectionId);
       if (!section) return;
 
-      const lines = [...section.chordLines];
-      if (lineIndex >= lines.length) return;
-
-      const line = lines[lineIndex];
-      if (line === undefined) return;
-
-      // Find the N-th chord in the line to match current view parsing logic
-      // This regex must match what ChordDisplay uses to split: /[\s|-]+/
-      // Use a loop to find the N-th match.
-      const chordRegex = /[^|\s-]+/g;
-      let match;
-      let currentIndex = 0;
-      let found = false;
-
-      while ((match = chordRegex.exec(line)) !== null) {
-        if (isTimeSignature(match[0])) continue;
-        if (currentIndex === chordIndex) {
-          // Found it!
-          const start = match.index;
-          const end = start + match[0].length;
-          const newLine =
-            line.substring(0, start) +
-            substitution.substituteSymbol +
-            line.substring(end);
-
-          lines[lineIndex] = newLine;
-
-          // Update section
-          updateSection(sectionId, { chordLines: lines });
-          setSelectedChord(null); // Close modal
-          found = true;
-          break;
-        }
-        currentIndex++;
-      }
-
-      if (!found) {
-        console.error("Could not find chord to replace at index", chordIndex);
-      }
+      updateSection(sectionId, {
+        chart: replaceChartChord(
+          section.chart,
+          at,
+          substitution.substituteSymbol,
+        ),
+      });
+      setSelectedChord(null);
     },
     [selectedChord, song.sections, updateSection],
   );
@@ -613,7 +615,13 @@ export function SongView({
 
             {isReadonly ? (
               <span className="text-xs text-muted-foreground/60">
-                {displaySong.key ? `Key: ${displaySong.key}` : "No key"}
+                {[
+                  displaySong.key ? `Key: ${displaySong.key}` : "No key",
+                  displaySong.tempo ? `♩=${displaySong.tempo}` : null,
+                  displaySong.timeSignature,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
               </span>
             ) : (
               (() => {
@@ -648,6 +656,39 @@ export function SongView({
                       {HARMONY_SCALES.map((s) => (
                         <option key={s.id} value={s.id}>
                           {s.name}
+                        </option>
+                      ))}
+                    </select>
+                    <span className="ml-2 text-xs text-muted-foreground/60">
+                      ♩=
+                    </span>
+                    <input
+                      type="number"
+                      min={20}
+                      max={400}
+                      // Remount when the tempo changes from outside (e.g. MCP).
+                      key={song.tempo ?? "none"}
+                      defaultValue={song.tempo ?? ""}
+                      onBlur={(e) => updateTempo(e.target.value)}
+                      className="w-14 rounded border border-border bg-background px-1.5 py-0.5 text-xs text-foreground focus:border-primary focus:outline-none"
+                      placeholder="tempo"
+                      aria-label="Tempo (slag i minuttet)"
+                    />
+                    <select
+                      value={song.timeSignature ?? "4/4"}
+                      onChange={(e) => updateTimeSignature(e.target.value)}
+                      className="rounded border border-border bg-background px-1.5 py-0.5 text-xs text-foreground focus:border-primary focus:outline-none"
+                      aria-label="Taktart"
+                      title="Taktarten låten starter i. En takt kan endre den."
+                    >
+                      {[
+                        ...new Set([
+                          ...TIME_SIGNATURE_OPTIONS,
+                          song.timeSignature ?? "4/4",
+                        ]),
+                      ].map((time) => (
+                        <option key={time} value={time}>
+                          {time}
                         </option>
                       ))}
                     </select>
@@ -839,6 +880,7 @@ export function SongView({
             items={timelineItems}
             sections={song.sections}
             onReorder={handleReorder}
+            onNoteChange={isReadonly ? undefined : updateArrangementNote}
             disabled={isReadonly}
           />
           {!isReadonly && (
@@ -853,7 +895,7 @@ export function SongView({
                     onClick={() => addToArrangement(s.id)}
                     className="text-xs px-2 py-1.5 rounded bg-muted hover:bg-muted/80 text-foreground transition border border-border"
                   >
-                    + {s.label}
+                    + {s.label}{s.description ? ` ${s.description}` : ""}
                   </button>
                 ))}
               </div>
@@ -928,6 +970,7 @@ export function SongView({
             <SectionList
               sections={visibleSections}
               songKey={displaySong.key}
+              timeSignature={displaySong.timeSignature}
               layoutMode={effectiveSectionLayoutMode}
               hideRepeats={hideRepeats}
               showAsPercent={showAsPercent}
@@ -936,6 +979,8 @@ export function SongView({
               onDelete={isEditable ? deleteSection : undefined}
               onChordClick={isReadonly ? undefined : handleChordClick}
             />
+
+            <SongFiles songId={song.id} canEdit={canEdit} />
           </div>
         </div>
 
@@ -946,6 +991,7 @@ export function SongView({
               items={timelineItems}
               sections={song.sections}
               onReorder={handleReorder}
+              onNoteChange={isReadonly ? undefined : updateArrangementNote}
               disabled={isReadonly}
             />
 
@@ -961,7 +1007,7 @@ export function SongView({
                       onClick={() => addToArrangement(s.id)}
                       className="text-xs px-2 py-1.5 rounded bg-muted hover:bg-muted/80 text-foreground transition border border-border"
                     >
-                      + {s.label}
+                      + {s.label}{s.description ? ` ${s.description}` : ""}
                     </button>
                   ))}
                 </div>

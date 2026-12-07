@@ -184,9 +184,9 @@ describe("minus signs and separators", () => {
 
 describe("songChords", () => {
   const sections = [
-    { id: "vers", chordLines: ["Bbm - Bbm"] },
-    { id: "bro", chordLines: ["Am - Am"] },
-    { id: "ubrukt", chordLines: ["Dm"] },
+    { id: "vers", chords: ["Bbm", "Bbm"] },
+    { id: "bro", chords: ["Am", "Am"] },
+    { id: "ubrukt", chords: ["Dm"] },
   ];
 
   it("weighs sections by how often the arrangement plays them", () => {

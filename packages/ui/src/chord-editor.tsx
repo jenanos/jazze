@@ -1,8 +1,16 @@
 
 "use client";
 
-import { useState, useEffect, useMemo, useRef } from "react";
-import { getChordDegree, getNextChordSuggestionsFromSequence } from "@repo/theory";
+import { useState, useMemo, useRef } from "react";
+import {
+    chartChords,
+    formatChartText,
+    getChordDegree,
+    getNextChordSuggestionsFromSequence,
+    mapChartChords,
+    parseChartText,
+    type Chart,
+} from "@repo/theory";
 import { Button } from "./ui/button";
 import { Label } from "./ui/label";
 import { Textarea } from "./ui/textarea";
@@ -11,15 +19,31 @@ import { cn } from "./utils";
 type SuggestionProfile = "triad" | "seventh" | "jazz";
 
 interface ChordEditorProps {
-    initialChords: string;
+    /** The section's bars; edited as bar notation (ADR 0003). */
+    initialChart: Chart;
     songKey?: string;
-    onSave: (chords: string[], degrees: string[]) => void;
+    /** The song's time signature; the section starts in it. */
+    timeSignature?: string | null;
+    onSave: (chart: Chart) => void;
     onCancel: () => void;
 }
 
-export function ChordEditor({ initialChords, songKey, onSave, onCancel }: ChordEditorProps) {
-    const [chordText, setChordText] = useState(initialChords);
-    const [degreesText, setDegreesText] = useState("");
+const NOTATION_HELP = [
+    ["| F | C |", "én akkord per takt"],
+    ["| C G |", "deler takten likt"],
+    ["| C . . G |", "ett tegn per slag"],
+    ["|: … :| x3", "reprise, tre ganger"],
+    ["| 1. C :| 2. G |", "volter"],
+    ["| 3/4 F C F |", "taktartskifte"],
+    ["%  N.C.", "gjenta takt, ingen akkord"],
+    ['"rit."', "tekst over takten"],
+] as const;
+
+export function ChordEditor({ initialChart, songKey, timeSignature, onSave, onCancel }: ChordEditorProps) {
+    const meter = timeSignature ?? undefined;
+    const [chordText, setChordText] = useState(() =>
+        formatChartText(initialChart, { timeSignature: meter }).join("\n"),
+    );
     const textareaRef = useRef<HTMLTextAreaElement>(null);
 
     // Current chord for suggestions (the one under cursor or last typed)
@@ -29,13 +53,12 @@ export function ChordEditor({ initialChords, songKey, onSave, onCancel }: ChordE
     // Filter valid key for theory functions
     const validKey = songKey || "C Major"; // Default if missing
 
-    const sequence = useMemo(() => {
-        return chordText
-            .split(/\n/)
-            .flatMap((line) => line.split(/[\s|-]+/))
-            .map((token) => token.trim())
-            .filter(Boolean);
-    }, [chordText]);
+    const parsed = useMemo(
+        () => parseChartText(chordText, { timeSignature: meter }),
+        [chordText, meter],
+    );
+
+    const sequence = useMemo(() => (parsed.ok ? chartChords(parsed.chart) : []), [parsed]);
 
     const inferredProfile = useMemo<SuggestionProfile>(() => {
         const firstChord = sequence[0]?.toLowerCase() ?? "";
@@ -47,33 +70,13 @@ export function ChordEditor({ initialChords, songKey, onSave, onCancel }: ChordE
 
     const activeProfile: SuggestionProfile = selectedProfile === "auto" ? inferredProfile : selectedProfile;
 
-    // --- Degree Calculation Logic ---
-    useEffect(() => {
-        if (!validKey) {
-            setDegreesText("");
-            return;
-        }
-
-        const lines = chordText.split("\n");
-        const calculatedLines = lines.map(line => {
-            // Split by separators but keep them to preserve structure
-            // Regex: split by (space+ or | or -)
-            const parts = line.split(/(\s+|\||-)/);
-
-            const degreeParts = parts.map(part => {
-                const trimmed = part.trim();
-                // Check if it's likely a chord (simple heuristic or use getChordDegree return)
-                if (!trimmed || trimmed === "|" || trimmed === "-") return part;
-
-                const degree = getChordDegree(trimmed, validKey);
-                return degree ? degree : part; // Keep original text if no degree found (e.g. lyrics/comments in chord line? unlikely but safe)
-            });
-
-            return degreeParts.join("");
-        });
-
-        setDegreesText(calculatedLines.join("\n"));
-    }, [chordText, validKey]);
+    const degreesText = useMemo(() => {
+        if (!parsed.ok) return "";
+        return formatChartText(
+            mapChartChords(parsed.chart, (symbol) => getChordDegree(symbol, validKey) ?? "?"),
+            { timeSignature: meter },
+        ).join("\n");
+    }, [parsed, validKey, meter]);
 
     // --- Cursor Tracking for Suggestions ---
     const handleCursorChange = () => {
@@ -89,7 +92,7 @@ export function ChordEditor({ initialChords, songKey, onSave, onCancel }: ChordE
         // AND maybe context if we could parse the previous chord.
 
         // Let's identify the *previous* chord token before cursor
-        const tokens = textBefore.trim().split(/[\s|-]+/);
+        const tokens = textBefore.trim().split(/[\s|]+/).filter((token) => token !== "." && token !== "%");
         const lastToken = tokens[tokens.length - 1];
         if (lastToken) {
             setCurrentChordContext(lastToken);
@@ -132,9 +135,8 @@ export function ChordEditor({ initialChords, songKey, onSave, onCancel }: ChordE
     };
 
     const handleSave = () => {
-        const cLines = chordText.split("\n");
-        const dLines = degreesText.split("\n");
-        onSave(cLines, dLines);
+        if (!parsed.ok) return;
+        onSave(parsed.chart);
     };
 
     return (
@@ -185,7 +187,7 @@ export function ChordEditor({ initialChords, songKey, onSave, onCancel }: ChordE
             {/* Editor Area */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="flex flex-col gap-2">
-                    <Label htmlFor="chord-input">Akkorder</Label>
+                    <Label htmlFor="chord-input">Takter</Label>
                     <Textarea
                         ref={textareaRef}
                         id="chord-input"
@@ -200,8 +202,18 @@ export function ChordEditor({ initialChords, songKey, onSave, onCancel }: ChordE
                         }}
                         onKeyUp={handleCursorChange}
                         onClick={handleCursorChange}
-                        placeholder="Skriv inn akkorder her..."
+                        placeholder={"| F | C | Gm | B♭maj7 |\n|: C | Gm | B♭maj7 | G :|"}
+                        spellCheck={false}
                     />
+                    {!parsed.ok && chordText.trim() && (
+                        <ul className="text-xs text-destructive">
+                            {parsed.errors.map((error) => (
+                                <li key={`${error.row}-${error.message}`}>
+                                    Rad {error.row + 1}: {error.message}
+                                </li>
+                            ))}
+                        </ul>
+                    )}
                 </div>
 
                 <div className="flex flex-col gap-2">
@@ -221,12 +233,24 @@ export function ChordEditor({ initialChords, songKey, onSave, onCancel }: ChordE
                 </div>
             </div>
 
+            <details className="text-xs text-muted-foreground">
+                <summary className="cursor-pointer select-none font-medium">Taktnotasjon</summary>
+                <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+                    {NOTATION_HELP.map(([example, meaning]) => (
+                        <div key={example} className="contents">
+                            <dt className="font-mono text-foreground">{example}</dt>
+                            <dd>{meaning}</dd>
+                        </div>
+                    ))}
+                </dl>
+            </details>
+
             {/* Footer Actions */}
             <div className="flex items-center justify-end gap-3 mt-2 border-t border-border pt-4">
                 <Button variant="outline" onClick={onCancel}>
                     Avbryt
                 </Button>
-                <Button onClick={handleSave}>
+                <Button onClick={handleSave} disabled={!parsed.ok}>
                     Lagre
                 </Button>
             </div>

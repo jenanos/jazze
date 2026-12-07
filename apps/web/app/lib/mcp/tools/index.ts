@@ -3,6 +3,7 @@ import { sessionHasToolScope, type McpToolDefinition } from "./define";
 import { lickTools, lickWriteTools } from "./licks";
 import { progressionTools, progressionWriteTools } from "./progressions";
 import { createServerInfoTool } from "./server-info";
+import { songFileWriteTools } from "./song-files";
 import { songTools } from "./songs";
 import { songWriteTools } from "./songs-write";
 import { theoryTools } from "./theory";
@@ -25,6 +26,7 @@ export function createToolRegistry(
     createServerInfoTool(now),
     ...songTools,
     ...songWriteTools,
+    ...songFileWriteTools,
     ...lickTools,
     ...lickWriteTools,
     ...progressionTools,

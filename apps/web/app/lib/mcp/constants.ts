@@ -1,7 +1,7 @@
 import { LATEST_PROTOCOL_VERSION } from "@modelcontextprotocol/sdk/types.js";
 
 export const MCP_SERVER_NAME = "jazze";
-export const MCP_SERVER_VERSION = "0.1.0";
+export const MCP_SERVER_VERSION = "0.3.0";
 export const MCP_PROTOCOL_VERSION = LATEST_PROTOCOL_VERSION;
 export const MCP_MAX_REQUEST_BYTES = 64 * 1024;
 

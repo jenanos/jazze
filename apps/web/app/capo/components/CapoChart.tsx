@@ -1,4 +1,10 @@
-import { chordTokens, prettyChord, type CapoShape } from "@repo/voicings";
+import {
+  DEFAULT_TIME_SIGNATURE,
+  NO_CHORD,
+  type Chart,
+  type ChartBar,
+} from "@repo/theory";
+import { prettyChord, type CapoShape } from "@repo/voicings";
 
 import { ChordDiagram } from "../../components/ChordDiagram";
 
@@ -8,13 +14,9 @@ type ChartSection = {
   id: string;
   label: string;
   description?: string | null;
-  chordLines: string[];
+  chart: Chart;
   notes?: string | null;
 };
-
-function isTimeSignature(token: string) {
-  return /^\d+\/\d+$/.test(token);
-}
 
 const KIND_LABEL: Record<CapoShape["kind"], string> = {
   open: "Åpent",
@@ -64,60 +66,104 @@ export function ChordPair({
   );
 }
 
-export function ChartLines({
-  lines,
+function sameChords(a: ChartBar | undefined, b: ChartBar) {
+  return (
+    !!a &&
+    a.chords.length > 0 &&
+    a.chords.length === b.chords.length &&
+    a.chords.every((chord, index) => chord.symbol === b.chords[index]!.symbol)
+  );
+}
+
+/** A section's bars, every chord shown as written and as the shape to play. */
+export function ChartBars({
+  chart,
+  timeSignature,
   shapes,
   emphasis,
 }: {
-  lines: string[];
+  chart: Chart;
+  timeSignature?: string | null;
   shapes: Map<string, CapoShape>;
   emphasis: Emphasis;
 }) {
-  let previous: string | undefined;
+  let previous: ChartBar | undefined;
+  let time = timeSignature || DEFAULT_TIME_SIGNATURE;
   return (
     <div className="flex flex-col gap-2">
-      {lines.map((line, lineIndex) => {
-        const tokens = chordTokens(line);
-        return (
-          <div key={lineIndex} className="flex flex-wrap items-center gap-1.5">
-            {tokens.map((token, tokenIndex) => {
-              if (isTimeSignature(token)) {
-                return (
-                  <span
-                    key={tokenIndex}
-                    className="rounded bg-muted-foreground/10 px-1.5 py-0.5 text-[10px] font-bold text-muted-foreground"
-                  >
-                    {token}
+      {chart.rows.map((row, rowIndex) => (
+        <div key={rowIndex} className="flex flex-wrap items-stretch gap-y-1.5">
+          {row.map((bar, barIndex) => {
+            const repeated = bar.simile === true || sameChords(previous, bar);
+            previous = bar;
+            const changed = bar.time && bar.time !== time ? bar.time : null;
+            if (bar.time) time = bar.time;
+            return (
+              <div
+                key={barIndex}
+                className={`flex items-center gap-1 border-l-2 border-foreground/25 px-1 ${
+                  barIndex === row.length - 1 ? "border-r-2" : ""
+                } ${bar.repeatStart ? "border-l-4 border-l-foreground/60" : ""} ${
+                  bar.repeatEnd ? "border-r-4 border-r-foreground/60" : ""
+                }`}
+                title={bar.text}
+              >
+                {bar.ending !== undefined ? (
+                  <span className="text-[10px] font-semibold text-foreground/70">
+                    {bar.ending}.
                   </span>
-                );
-              }
-              const chord = token === "%" ? previous : token;
-              const repeated = token === "%" || chord === previous;
-              previous = chord;
-              if (!chord) return null;
-              return (
-                <ChordPair
-                  key={tokenIndex}
-                  written={chord}
-                  shape={shapes.get(chord)}
-                  emphasis={emphasis}
-                  repeated={repeated}
-                />
-              );
-            })}
-          </div>
-        );
-      })}
+                ) : null}
+                {changed ? (
+                  <span className="rounded bg-muted-foreground/10 px-1.5 py-0.5 text-[10px] font-bold text-muted-foreground">
+                    {changed}
+                  </span>
+                ) : null}
+                {bar.chords.length === 0 ? (
+                  <span className="px-1 text-[11px] italic text-muted-foreground">
+                    {bar.text}
+                  </span>
+                ) : (
+                  bar.chords.map((chord, chordIndex) =>
+                    chord.symbol === NO_CHORD ? (
+                      <span
+                        key={chordIndex}
+                        className="px-1 text-xs font-semibold text-muted-foreground"
+                      >
+                        N.C.
+                      </span>
+                    ) : (
+                      <ChordPair
+                        key={chordIndex}
+                        written={chord.symbol}
+                        shape={shapes.get(chord.symbol)}
+                        emphasis={emphasis}
+                        repeated={repeated}
+                      />
+                    ),
+                  )
+                )}
+                {bar.repeatEnd && bar.repeatTimes ? (
+                  <span className="text-[10px] font-semibold text-foreground/70">
+                    x{bar.repeatTimes}
+                  </span>
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
+      ))}
     </div>
   );
 }
 
 export function SectionCards({
   sections,
+  timeSignature,
   shapes,
   emphasis,
 }: {
   sections: ChartSection[];
+  timeSignature?: string | null;
   shapes: Map<string, CapoShape>;
   emphasis: Emphasis;
 }) {
@@ -136,9 +182,10 @@ export function SectionCards({
               </span>
             ) : null}
           </h3>
-          {section.chordLines.some((line) => line.trim()) ? (
-            <ChartLines
-              lines={section.chordLines}
+          {section.chart.rows.length > 0 ? (
+            <ChartBars
+              chart={section.chart}
+              timeSignature={timeSignature}
               shapes={shapes}
               emphasis={emphasis}
             />

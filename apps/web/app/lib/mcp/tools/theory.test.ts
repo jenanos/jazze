@@ -22,7 +22,7 @@ type SuggestCapoResult = {
   recommendedCapo: number;
   capo: number;
   shapes: Array<{ original: string; shape: string; frets: unknown[]; kind: string }>;
-  shapeLines: string[];
+  shapeBars: string[];
   options: Array<{ capo: number; barreChords: string[] }>;
   unrecognized: string[];
 };
@@ -43,14 +43,17 @@ describe("suggest-capo", () => {
     expect(suggestCapo.annotations.readOnlyHint).toBe(true);
   });
 
-  it("recommends capo 1 for F minor and rewrites the lines as shapes", async () => {
+  it("recommends capo 1 for F minor and rewrites the bars as shapes", async () => {
     const result = await call({
-      chordLines: ["Fm - B♭m - E♭ - A♭", "4/4 Fm - % - C7"],
+      bars: ["| Fm | B♭m | E♭ | A♭ |", "|: Fm | % | C7 :|"],
     });
 
     expect(result.recommendedCapo).toBe(1);
     expect(result.capo).toBe(1);
-    expect(result.shapeLines).toEqual(["Em - Am - D - G", "4/4 Em - % - B7"]);
+    expect(result.shapeBars).toEqual([
+      "| Em | Am | D | G |",
+      "|: Em | % | B7 :|",
+    ]);
     expect(result.shapes[0]).toMatchObject({
       original: "Fm",
       shape: "Em",
@@ -63,32 +66,69 @@ describe("suggest-capo", () => {
   });
 
   it("shows the shapes for a capo the user asks for", async () => {
-    const result = await call({ chordLines: ["Fm - B♭m"], capo: 3 });
+    const result = await call({ bars: ["| Fm | B♭m |"], capo: 3 });
     expect(result.capo).toBe(3);
     expect(result.shapes.map((shape) => shape.shape)).toEqual(["Dm", "Gm"]);
   });
 
-  it("reads C-7 as a minor chord and keeps separators in shapeLines", async () => {
-    const result = await call({ chordLines: ["C-7 - F-7 | Am-G"], capo: 0 });
+  it("reads C-7 as a minor chord and keeps the bars", async () => {
+    const result = await call({ bars: ["| C-7 F-7 | Am . . G |"], capo: 0 });
     expect(result.shapes.map((shape) => shape.shape)).toEqual([
       "Cm7",
       "Fm7",
       "Am",
       "G",
     ]);
-    expect(result.shapeLines).toEqual(["Cm7 - Fm7 | Am-G"]);
+    expect(result.shapeBars).toEqual(["| Cm7 Fm7 | Am . . G |"]);
   });
 
-  it("reports tokens that are not chords", async () => {
-    const result = await call({ chordLines: ["C - N.C. - G"] });
-    expect(result.unrecognized).toEqual(["N.C."]);
+  it("leaves N.C. out of the chords", async () => {
+    const result = await call({ bars: ["| C | N.C. | G |"] });
+    expect(result.unrecognized).toEqual([]);
+    expect(result.shapes.map((shape) => shape.original)).toEqual(["C", "G"]);
   });
 
-  it("rejects a capo above the neck", async () => {
-    const result = await suggestCapo.invoke(
-      { chordLines: ["C"], capo: 13 },
+  it("rejects a capo above the neck and bad notation", async () => {
+    expect(
+      (await suggestCapo.invoke({ bars: ["| C |"], capo: 13 }, session))
+        .isError,
+    ).toBe(true);
+    expect(
+      (await suggestCapo.invoke({ bars: ["| C - G |"] }, session)).isError,
+    ).toBe(true);
+  });
+});
+
+describe("analyze-chords and transpose-chords", () => {
+  const analyze = theoryTools.find((tool) => tool.name === "analyze-chords")!;
+  const transpose = theoryTools.find(
+    (tool) => tool.name === "transpose-chords",
+  )!;
+
+  it("writes degrees in the bars' shape", async () => {
+    const result = await analyze.invoke(
+      { key: "F ionian", bars: ['|: "intro" F | C . . Gm | Xyz :|'] },
       session,
     );
-    expect(result.isError).toBe(true);
+    expect(result.isError ?? false).toBe(false);
+    expect(result.structuredContent).toEqual({
+      degrees: ['|: "intro" I | V . . ii | ? :|'],
+      unanalyzedChords: ["Xyz"],
+    });
+  });
+
+  it("transposes bars and keeps repeats and text", async () => {
+    const result = await transpose.invoke(
+      {
+        fromKey: "F ionian",
+        toKey: "G ionian",
+        bars: ['|: "riff" F | B♭maj7 C/E :| x3'],
+      },
+      session,
+    );
+    expect(result.structuredContent).toMatchObject({
+      semitones: 2,
+      bars: ['|: "riff" G | Cmaj7 D/F♯ :| x3'],
+    });
   });
 });

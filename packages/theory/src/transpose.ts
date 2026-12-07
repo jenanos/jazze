@@ -1,11 +1,5 @@
 import { parseChordSymbol } from "./chord_richness";
-import { parseKey, parseNoteName, noteName, prefersFlatsForKey } from "./utils";
-import type { ModeId } from "./types";
-
-/** Minimal section shape needed for transposition. */
-interface TransposeSection {
-  chordLines: string[];
-}
+import { noteName } from "./utils";
 
 /**
  * Transpose a single chord symbol by a given number of semitones.
@@ -54,36 +48,6 @@ export function transposeChordLine(
   return line.replace(/[^|\s-]+/g, (token) =>
     transposeChord(token, semitones, useFlats),
   );
-}
-
-/**
- * Transpose all chord lines in every section of a song when the key changes.
- * Returns new sections with updated chordLines (degreeLines stay the same since
- * they are relative to the key and therefore remain valid).
- */
-export function transposeSongSections<T extends TransposeSection>(
-  sections: T[],
-  oldKey: string,
-  newTonic: string,
-  newMode: ModeId,
-): T[] {
-  const parsedOld = parseKey(oldKey);
-  if (!parsedOld) return sections;
-
-  const oldTonicPc = parseNoteName(parsedOld.tonic);
-  const newTonicPc = parseNoteName(newTonic);
-  const semitones = (((newTonicPc - oldTonicPc) % 12) + 12) % 12;
-
-  if (semitones === 0) return sections;
-
-  const useFlats = prefersFlatsForKey(newTonic, newMode);
-
-  return sections.map((section) => ({
-    ...section,
-    chordLines: section.chordLines.map((line) =>
-      transposeChordLine(line, semitones, useFlats),
-    ),
-  }));
 }
 
 /** Convert ASCII accidentals to Unicode for display in chord lines. */

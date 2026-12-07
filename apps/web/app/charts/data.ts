@@ -1,13 +1,21 @@
 
+import type { Chart } from "@repo/theory";
+
 export type SongVisibility = "private" | "group" | "shared";
 
 export interface Section {
     id: string;
     label: string;
     description?: string; // Tilleggsbeskrivelse ved siden av label-dropdown
-    chordLines: string[];
-    degreeLines: string[];
+    /** Taktene i seksjonen (ADR 0003). */
+    chart: Chart;
     notes?: string; // NY: seksjonsnotater
+}
+
+/** One play of a section; the note applies to this play only. */
+export interface ArrangementEntry {
+    section: string;
+    note?: string;
 }
 
 export interface Song {
@@ -17,8 +25,12 @@ export interface Song {
     key?: string;
     /** Capo fret for the capo page; chords stay as written. */
     capo?: number | null;
+    /** Beats per minute, or null. */
+    tempo?: number | null;
+    /** e.g. "3/4"; null means 4/4. */
+    timeSignature?: string | null;
     sections: Section[];
-    arrangement: string[];
+    arrangement: ArrangementEntry[];
     notes?: string; // sang-notater (som før)
     visibility: SongVisibility;
     userId?: string | null;

@@ -14,18 +14,29 @@ import { sessionHasToolScope } from "./tools/define";
 export const MCP_SERVER_INSTRUCTIONS = `Jazze is a music theory app for guitarists. It stores the user's songs (chord charts), licks (short phrases in tab) and a shared library of saved chord progressions, and has a theory engine for keys, scales, substitutions and progressions. Text in the app is Norwegian; write titles, labels and notes in Norwegian unless the user asks otherwise.
 
 Songs (chord charts):
-- A song has a key, sections and an arrangement. Check list-songs before creating one so it is not added twice.
+- A song has a key, a tempo, a time signature, sections with bars, and an arrangement. Check list-songs before creating one so it is not added twice.
 - To import a song from sheet music, a chord sheet, a PDF or a photo, read it carefully and create it in one call with create-song and all its sections. The importer-lat prompt describes the whole job.
-- key is «<tonic> <mode>», e.g. «F aeolian», «C ionian». Modes: ionian (major), dorian, phrygian, lydian, mixolydian, aeolian (minor), locrian, harmonic_minor.
-- Section label is one of Intro, Vers, Pre-chorus, Refreng, Bridge, Mellomspill, Outro. Put anything more in description («del 1 (atmos)», «2»), never in the label.
-- chordLines: one string per row of the chart, chords separated by « - ». A time signature change is an inline token before the chords it applies to: «5/4 Cmaj7 - G/B - 6/4 B/D# - Em». Write a time signature only where it changes; leave it out for a section in 4/4. Never write repeat marks (x2) or bar counts as chords; write repeated rows out or mention them in notes.
-- degreeLines: roman numerals for the same rows and chords (i, ii, III, IV, V7, bVII …), separated by « - », without time signatures. analyze-chords computes them from the key; check its «?» results yourself.
-- The arrangement is the play order as section ids, and a section can occur several times (verse, chorus, verse, chorus). Define each distinct section once and repeat it in the arrangement instead of copying it.
+- key is «<tonic> <mode>», e.g. «F aeolian», «C ionian» («F dur» is F ionian). Modes: ionian (major), dorian, phrygian, lydian, mixolydian, aeolian (minor), locrian, harmonic_minor. tempo is the ♩= number; timeSignature the one the song starts in (omit for 4/4).
+- Section label is one of Intro, Vers, Pre-chorus, Refreng, Bridge, Mellomspill, Outro. Put anything more in description («del 1 (atmos)», «breakdown»), never in the label.
+- bars is the section in bar notation, one string per row as on the sheet:
+  «|» separates bars: «| F | C | Gm | B♭maj7 |».
+  Chords in one bar share it evenly: «| C G |» is two beats each in 4/4, «| B♭ C D C/E |» one beat each. With «.» every token is one beat: «| C . . G |» is C for three beats, G on beat 4.
+  «|:» and «:|» are repeat signs, « :| x3» means three times in all. «1.» and «2.» start a volta: «|: F | 1. C :| 2. G |».
+  «3/4» changes the time signature from that bar on: «| 3/4 F C F | 4/4 F |».
+  «%» repeats the bar before, «N.C.» is no chord, «"…"» is text over the bar: «| "breakdown riff" F | "hits på 1& 2& 3&" Gm |».
+  Write chords exactly as on the sheet (B♭maj7, C/E, F♯m7♭5). Bars without a chord symbol over them continue the chord before: write «%».
+- Define each distinct section once and give the play order in arrangement, repeating a section id where it is played again. A section that is played with different bars (e.g. a breakdown verse) is its own section. Unroll D.S., D.C. and coda jumps into the arrangement. An arrangement entry can be { section, note } for a note that applies to that play only («2. runde kick og gitar»).
+- A sheet written out from start to end (every verse and chorus in full) is still stored as distinct sections plus an arrangement.
+- Degrees are computed by the app, not stored; analyze-chords shows them.
 - Change one section with update-song-section, add with add-song-sections, and change order or metadata with update-song. Changing the key does not move the chords; use transpose-chords if the user wants the song in another key.
+
+Original files:
+- The sheet music a song was transcribed from (PDF or image) is kept with the song, unchanged, and listed in get-song's files. When you transcribe a file you can read locally (Claude Code), upload it after create-song: create-song-file-upload-link gives a URL, then «curl -sS -F file=@"<path>" <uploadUrl>». In a chat without file access, tell the user to upload it on the song in Jazze.
+- One file per song is normal. A PDF with two songs should be split first.
 
 Capo (open shapes):
 - The user prefers open chords and uses a capo for keys with flats and sharps. A song's capo is the fret they play it with; chords stay as written in the sheet music (sounding pitch), and the app's capo page shows each chord next to the shape to play (Fm with capo 1 is an Em shape).
-- When the user shares sheet music to play with a capo, store the chords as written, run suggest-capo on the chord lines, and save the recommended fret (or the one the user chooses) as capo with create-song or update-song. Never write the shapes into chordLines. The capo-fra-note prompt describes the whole job.
+- When the user shares sheet music to play with a capo, store the chords as written, run suggest-capo on the bars in play order, and save the recommended fret (or the one the user chooses) as capo with create-song or update-song. Never write the shapes into bars. The capo-fra-note prompt describes the whole job.
 - Tell the user the capo fret and the shapes, and mention chords that still need a barre or were simplified.
 
 Licks:

@@ -1,4 +1,11 @@
-import { prisma, type Prisma } from "@repo/db";
+import {
+  prisma,
+  readArrangement,
+  readSectionChart,
+  type ArrangementEntry,
+  type Prisma,
+} from "@repo/db";
+import type { Chart } from "@repo/theory";
 
 import { canEdit, canManage, visibleWhere, type Visibility } from "../access";
 import type { ApplicationContext } from "../context";
@@ -14,8 +21,8 @@ export type SongSection = {
   id: string;
   label: string;
   description: string | null;
-  chordLines: string[];
-  degreeLines: string[];
+  /** The section's bars (ADR 0003). */
+  chart: Chart;
   notes: string | null;
 };
 
@@ -36,10 +43,24 @@ export type SongSummary = {
 export type SongDetail = SongSummary & {
   /** Capo fret chosen for the song, 0–12, or null. Chords stay as written. */
   capo: number | null;
+  /** Beats per minute, or null. */
+  tempo: number | null;
+  /** The song's time signature, or null for 4/4. */
+  timeSignature: string | null;
   notes: string | null;
-  arrangement: string[];
+  arrangement: ArrangementEntry[];
   sections: SongSection[];
   hasOriginal: boolean;
+  /** Original sheet-music files (ADR 0004), oldest first. */
+  files: SongFileInfo[];
+};
+
+export type SongFileInfo = {
+  id: string;
+  fileName: string;
+  mimeType: string;
+  size: number;
+  createdAt: Date;
 };
 
 export type SongListFilter = {
@@ -74,6 +95,28 @@ export function toClientSectionId(songId: string, storedId: string) {
 
 export function toStoredSectionId(songId: string, sectionId: string) {
   return `${songId}-${sectionId}`;
+}
+
+const sectionSelect = {
+  id: true,
+  label: true,
+  description: true,
+  chart: true,
+  chordLines: true,
+  notes: true,
+} satisfies Prisma.SectionSelect;
+
+function toSection(
+  songId: string,
+  section: Prisma.SectionGetPayload<{ select: typeof sectionSelect }>,
+): SongSection {
+  return {
+    id: toClientSectionId(songId, section.id),
+    label: section.label,
+    description: section.description,
+    chart: readSectionChart(section),
+    notes: section.notes,
+  };
 }
 
 function toSummary(
@@ -150,17 +193,22 @@ export async function getSong(
     select: {
       ...summarySelect,
       capo: true,
+      tempo: true,
+      timeSignature: true,
       notes: true,
       arrangement: true,
       sections: {
         orderBy: [{ orderIndex: "asc" }, { id: "asc" }],
+        select: sectionSelect,
+      },
+      files: {
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         select: {
           id: true,
-          label: true,
-          description: true,
-          chordLines: true,
-          degreeLines: true,
-          notes: true,
+          fileName: true,
+          mimeType: true,
+          size: true,
+          createdAt: true,
         },
       },
     },
@@ -176,17 +224,13 @@ export async function getSong(
   return {
     ...toSummary(context, row, row.sections.length),
     capo: row.capo,
+    tempo: row.tempo,
+    timeSignature: row.timeSignature,
     notes: row.notes,
-    arrangement: row.arrangement ?? [],
-    sections: row.sections.map((section) => ({
-      id: toClientSectionId(row.id, section.id),
-      label: section.label,
-      description: section.description,
-      chordLines: section.chordLines ?? [],
-      degreeLines: section.degreeLines ?? [],
-      notes: section.notes,
-    })),
+    arrangement: readArrangement(row.arrangement),
+    sections: row.sections.map((section) => toSection(row.id, section)),
     hasOriginal,
+    files: row.files,
   };
 }
 
@@ -196,7 +240,7 @@ export type OriginalSong = {
   artist: string | null;
   key: string | null;
   notes: string | null;
-  arrangement: string[];
+  arrangement: ArrangementEntry[];
   sections: SongSection[];
 };
 
@@ -232,14 +276,9 @@ export async function getOriginalSong(
     artist: original.artist,
     key: original.key,
     notes: original.notes,
-    arrangement: original.arrangement ?? [],
-    sections: original.sections.map((section) => ({
-      id: toClientSectionId(original.id, section.id),
-      label: section.label,
-      description: section.description,
-      chordLines: section.chordLines ?? [],
-      degreeLines: section.degreeLines ?? [],
-      notes: section.notes,
-    })),
+    arrangement: readArrangement(original.arrangement),
+    sections: original.sections.map((section) =>
+      toSection(original.id, section),
+    ),
   };
 }

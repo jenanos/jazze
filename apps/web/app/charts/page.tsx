@@ -191,14 +191,6 @@ export default function ChartsPage() {
         artist?: string;
         key?: string;
         notes?: string;
-        arrangement?: string[];
-        sections?: {
-            id: string;
-            label: string;
-            chordLines: string[];
-            degreeLines: string[];
-            notes?: string;
-        }[];
         visibility?: SongVisibility;
         groupId?: string | null;
     }) => {
@@ -221,8 +213,8 @@ export default function ChartsPage() {
                 artist: data.artist,
                 key: data.key,
                 notes: data.notes,
-                sections: data.sections ?? [],
-                arrangement: data.arrangement ?? [],
+                sections: [],
+                arrangement: [],
                 visibility: data.visibility ?? "private",
                 userId: user!.id,
                 groupId: data.groupId ?? null,

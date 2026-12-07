@@ -15,15 +15,6 @@ interface CreateSongData {
     artist?: string;
     key?: string;
     notes?: string;
-    arrangement?: string[];
-    sections?: {
-        id: string;
-        label: string;
-        description?: string;
-        chordLines: string[];
-        degreeLines: string[];
-        notes?: string;
-    }[];
     visibility?: "private" | "group" | "shared";
     groupId?: string | null;
 }

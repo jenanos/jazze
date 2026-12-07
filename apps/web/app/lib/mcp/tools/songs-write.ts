@@ -1,3 +1,4 @@
+import { unrecognizedChords } from "@repo/theory";
 import { z } from "zod";
 
 import { getSong } from "../../application/songs/read";
@@ -31,6 +32,9 @@ import {
 
 const lineSchema = z.string().max(1000);
 
+export const BARS_DESCRIPTION =
+  "The section's bars in Jazze's bar notation, one string per row as laid out on the sheet. «|» separates bars; chords in a bar share it evenly («| C G |» is two beats each in 4/4); with «.» every token is one beat («| C . . G |»). «|:» and «:|» are repeats (« :| x3» for three times in all), «1.» and «2.» start a volta, «3/4» changes the time signature from that bar on, «%» repeats the bar before, «N.C.» is no chord and «\"…\"» is text over the bar (cues, hits, rit.). Write chords exactly as on the sheet, e.g. «| \"belgspel-melodi\" F | C | Gm | B♭maj7 |».";
+
 const sectionInputSchema = z.object({
   id: z
     .string()
@@ -57,22 +61,39 @@ const sectionInputSchema = z.object({
     .nullable()
     .optional()
     .describe("Extra label text, e.g. «del 1 (atmos)», «2» or «(groove)»."),
-  chordLines: z
-    .array(lineSchema)
-    .max(64)
-    .optional()
-    .describe(
-      "One string per row. Chords separated by « - ». Time signature changes as an inline token before the chords they apply to, e.g. «5/4 Cmaj7 - G/B - 6/4 B/D# - Em». No repeat marks like x2 and no bar counts.",
-    ),
-  degreeLines: z
-    .array(lineSchema)
-    .max(64)
-    .optional()
-    .describe(
-      "Roman numerals for the same rows and chords, separated by « - », without time signatures. analyze-chords computes them from the song's key.",
-    ),
+  bars: z.array(lineSchema).max(64).optional().describe(BARS_DESCRIPTION),
   notes: z.string().max(5000).nullable().optional(),
 });
+
+const arrangementInputSchema = z
+  .array(
+    z.union([
+      z.string().trim().min(1).max(200),
+      z.object({
+        section: z.string().trim().min(1).max(200),
+        note: z.string().max(200).nullable().optional(),
+      }),
+    ]),
+  )
+  .max(200);
+
+const tempoInputSchema = z
+  .number()
+  .int()
+  .min(20)
+  .max(400)
+  .nullable()
+  .optional()
+  .describe("Beats per minute from the sheet (♩ = 102 → 102).");
+
+const timeSignatureInputSchema = z
+  .string()
+  .max(10)
+  .nullable()
+  .optional()
+  .describe(
+    "Time signature the sections start in, e.g. «4/4» (default) or «6/8». A bar can change it.",
+  );
 
 const songResultShape = songDetailShape;
 
@@ -91,9 +112,16 @@ async function songResult(
   summary: string,
 ) {
   const song = await getSong(session.context, songId);
+  const unknown = new Set(
+    song.sections.flatMap((section) => unrecognizedChords(section.chart)),
+  );
+  const warning =
+    unknown.size > 0
+      ? ` Jazze kan ikke lese disse akkordene, så de blir ikke transponert eller analysert: ${[...unknown].join(", ")}. Sjekk skrivemåten.`
+      : "";
   return {
     structuredContent: serializeSongDetail(song),
-    summary: `${summary} ${songSummaryText(song)}`,
+    summary: `${summary} ${songSummaryText(song)}${warning}`,
     resourceId: song.id,
   };
 }
@@ -104,7 +132,7 @@ const createSongTool = defineWriteTool({
   resourceType: "song",
   title: "Create song",
   description:
-    "Creates a song (chord chart), optionally with all its sections at once, e.g. transcribed from sheet music, a chord sheet or a photo the user shared. Check list-songs first so the song is not added twice. The arrangement defaults to the sections in order.",
+    "Creates a song (chord chart), optionally with all its sections at once, e.g. transcribed from sheet music, a chord sheet or a photo the user shared. Check list-songs first so the song is not added twice. Define each distinct section once with its bars and give the play order in arrangement; it defaults to the sections in order.",
   inputSchema: {
     title: z.string().trim().min(1).max(200),
     artist: z.string().max(200).nullable().optional(),
@@ -117,14 +145,14 @@ const createSongTool = defineWriteTool({
         "Key as «<tonic> <mode>», e.g. «F aeolian», «C ionian», «D dorian». Modes: ionian, dorian, phrygian, lydian, mixolydian, aeolian, locrian, harmonic_minor.",
       ),
     capo: capoInputSchema,
+    tempo: tempoInputSchema,
+    timeSignature: timeSignatureInputSchema,
     notes: z.string().max(5000).nullable().optional(),
     sections: z.array(sectionInputSchema).max(50).optional(),
-    arrangement: z
-      .array(z.string())
-      .max(200)
+    arrangement: arrangementInputSchema
       .optional()
       .describe(
-        "Play order as section ids; repeat an id to play a section again. Defaults to every section once, in order.",
+        "Play order: section ids, or { section, note } where the note applies to that play only (e.g. «2. runde kick og gitar»). Repeat an id to play a section again; unroll D.S./D.C./coda jumps into this order. Defaults to every section once, in order.",
       ),
     visibility: visibilitySchema
       .optional()
@@ -141,6 +169,8 @@ const createSongTool = defineWriteTool({
         artist: args.artist,
         key: args.key,
         capo: args.capo,
+        tempo: args.tempo,
+        timeSignature: args.timeSignature,
         notes: args.notes,
         sections: args.sections,
         arrangement: args.arrangement,
@@ -160,20 +190,20 @@ const updateSongTool = defineWriteTool({
   resourceType: "song",
   title: "Update song",
   description:
-    "Changes a song's title, artist, key, capo, notes, arrangement or visibility. Only the fields you send change. Change sections with add-song-sections, update-song-section and delete-song-section. Changing the key does not transpose the chords; use transpose-chords and update each section if the user wants that. Only the owner can change visibility.",
+    "Changes a song's title, artist, key, capo, tempo, time signature, notes, arrangement or visibility. Only the fields you send change. Change sections with add-song-sections, update-song-section and delete-song-section. Changing the key does not transpose the chords; use transpose-chords and update each section if the user wants that. Only the owner can change visibility.",
   inputSchema: {
     songId: idSchema,
     title: z.string().trim().min(1).max(200).optional(),
     artist: z.string().max(200).nullable().optional(),
     key: z.string().max(100).nullable().optional(),
     capo: capoInputSchema,
+    tempo: tempoInputSchema,
+    timeSignature: timeSignatureInputSchema,
     notes: z.string().max(5000).nullable().optional(),
-    arrangement: z
-      .array(z.string())
-      .max(200)
+    arrangement: arrangementInputSchema
       .optional()
       .describe(
-        "The whole play order as section ids. Every id must be a section of the song.",
+        "The whole play order: section ids or { section, note }. Every id must be a section of the song.",
       ),
     visibility: visibilitySchema.optional(),
     groupId: groupIdInputSchema,
@@ -230,14 +260,13 @@ const updateSongSectionTool = defineWriteTool({
   resourceType: "song",
   title: "Update song section",
   description:
-    "Changes one section: label, description, chord lines, degree lines, notes, or its position in the section list. Lines are replaced as a whole list, so send every row of the section.",
+    "Changes one section: label, description, bars, notes, or its position in the section list. bars replaces all the section's bars, so send every row.",
   inputSchema: {
     songId: idSchema,
     sectionId: z.string().trim().min(1).max(200),
     label: sectionInputSchema.shape.label.optional(),
     description: sectionInputSchema.shape.description,
-    chordLines: sectionInputSchema.shape.chordLines,
-    degreeLines: sectionInputSchema.shape.degreeLines,
+    bars: sectionInputSchema.shape.bars,
     notes: sectionInputSchema.shape.notes,
     position: z.number().int().min(0).optional(),
     expectedUpdatedAt: expectedUpdatedAtSchema,

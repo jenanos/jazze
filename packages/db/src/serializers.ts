@@ -6,13 +6,19 @@ import type {
   Section,
   Song,
 } from "@prisma/client";
+import type { Chart } from "@repo/theory";
+
+import {
+  readArrangement,
+  readSectionChart,
+  type ArrangementEntry,
+} from "./chart";
 
 export type SongSectionResponse = {
   id: string;
   label: string;
   description: string | null;
-  chordLines: string[];
-  degreeLines: string[];
+  chart: Chart;
   notes: string | null;
 };
 
@@ -22,8 +28,10 @@ export type SongResponse = {
   artist: string | null;
   key: string | null;
   capo: number | null;
+  tempo: number | null;
+  timeSignature: string | null;
   notes: string | null;
-  arrangement: string[];
+  arrangement: ArrangementEntry[];
   sections: SongSectionResponse[];
   visibility: string;
   userId: string | null;
@@ -56,8 +64,7 @@ function toSectionResponse(
     id: section.id.replace(`${songId}-`, ""),
     label: section.label,
     description: section.description ?? null,
-    chordLines: section.chordLines ?? [],
-    degreeLines: section.degreeLines ?? [],
+    chart: readSectionChart(section),
     notes: section.notes,
   };
 }
@@ -69,8 +76,10 @@ export function toSongResponse(song: SongWithSections): SongResponse {
     artist: song.artist,
     key: song.key,
     capo: song.capo ?? null,
+    tempo: song.tempo ?? null,
+    timeSignature: song.timeSignature ?? null,
     notes: song.notes,
-    arrangement: song.arrangement ?? [],
+    arrangement: readArrangement(song.arrangement),
     sections: song.sections.map((section) =>
       toSectionResponse(song.id, section),
     ),
@@ -89,8 +98,10 @@ export function toOriginalSongResponse(
     artist: song.artist,
     key: song.key,
     capo: null,
+    tempo: null,
+    timeSignature: null,
     notes: song.notes,
-    arrangement: song.arrangement ?? [],
+    arrangement: readArrangement(song.arrangement),
     sections: song.sections.map((section) =>
       toSectionResponse(song.id, section),
     ),

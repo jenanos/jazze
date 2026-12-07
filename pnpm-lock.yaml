@@ -130,6 +130,9 @@ importers:
       '@prisma/client':
         specifier: ^6.4.1
         version: 6.19.2(prisma@6.19.2(typescript@5.9.2))(typescript@5.9.2)
+      '@repo/theory':
+        specifier: workspace:*
+        version: link:../theory
       prisma:
         specifier: ^6.4.1
         version: 6.19.2(typescript@5.9.2)

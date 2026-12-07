@@ -1,6 +1,22 @@
 import { randomUUID } from "node:crypto";
 
-import { prisma, type Prisma } from "@repo/db";
+import {
+  arrangementEntrySchema,
+  chartSchema,
+  prisma,
+  readArrangement,
+  readSectionChart,
+  type ArrangementEntry,
+  type Prisma,
+} from "@repo/db";
+import {
+  chartFromLegacyLines,
+  chartMeterProblems,
+  DEFAULT_TIME_SIGNATURE,
+  isTimeSignature,
+  parseChartText,
+  type Chart,
+} from "@repo/theory";
 
 import {
   canEdit,
@@ -12,6 +28,7 @@ import {
   type Visibility,
 } from "../access";
 import type { ApplicationContext } from "../context";
+import { deleteUnreferencedBlobs } from "../files/service";
 import { ApplicationError } from "../errors";
 import {
   assertNotStale,
@@ -53,11 +70,22 @@ export const PRESET_SECTION_LABELS = [
 const MAX_SECTION_ID_LENGTH = 64;
 const MAX_DESCRIPTION_LENGTH = 200;
 
-export type SectionInput = {
+/**
+ * A section's bars come as one of: `chart` (the stored JSON, from the web
+ * editor), `bars` (the text notation, one string per row, from MCP) or
+ * `chordLines` (the format before bars, from older clients).
+ */
+export type SectionBarsInput = {
+  chart?: Chart;
+  bars?: string[];
+  chordLines?: string[];
+};
+
+export type SectionInput = SectionBarsInput & {
   id?: string;
   label: string;
   description?: string | null;
-  chordLines?: string[];
+  /** Ignored: degrees are computed from the chords. */
   degreeLines?: string[];
   notes?: string | null;
 };
@@ -66,12 +94,92 @@ type NormalizedSection = {
   id: string;
   label: string;
   description: string | null;
-  chordLines: string[];
-  degreeLines: string[];
+  chart: Chart;
   notes: string | null;
 };
 
 type Tx = Prisma.TransactionClient;
+
+/** The song's time signature as stored, or 4/4. */
+function meterOf(timeSignature: string | null | undefined) {
+  return timeSignature && isTimeSignature(timeSignature)
+    ? timeSignature
+    : DEFAULT_TIME_SIGNATURE;
+}
+
+/**
+ * Turns whichever form the bars came in into a validated chart, or undefined
+ * when none was sent. `where` names the section in error messages.
+ */
+function normalizeChart(
+  input: SectionBarsInput,
+  timeSignature: string,
+  where: string,
+): Chart | undefined {
+  const given = [input.chart, input.bars, input.chordLines].filter(
+    (value) => value !== undefined,
+  );
+  if (given.length > 1) {
+    validationError(`${where}: send enten chart, bars eller chordLines.`);
+  }
+
+  if (input.bars !== undefined) {
+    const lines = normalizeLines(input.bars, "bars");
+    const result = parseChartText(lines, { timeSignature });
+    if (!result.ok) {
+      validationError(
+        `${where}: ${result.errors
+          .map((error) => `rad ${error.row + 1}: ${error.message}`)
+          .join(" ")}`,
+      );
+    }
+    return checkedChart(result.chart, timeSignature, where);
+  }
+  if (input.chordLines !== undefined) {
+    return checkedChart(
+      chartFromLegacyLines(normalizeLines(input.chordLines, "chordLines")),
+      timeSignature,
+      where,
+    );
+  }
+  if (input.chart !== undefined) {
+    return checkedChart(input.chart, timeSignature, where);
+  }
+  return undefined;
+}
+
+function checkedChart(
+  chart: unknown,
+  timeSignature: string,
+  where: string,
+): Chart {
+  const parsed = chartSchema.safeParse(chart);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    validationError(
+      `${where}: ugyldige takter${issue ? ` (${issue.path.join(".")}: ${issue.message})` : ""}.`,
+    );
+  }
+  const checked = parsed.data as Chart;
+  assertFitsMeter(checked, timeSignature, where);
+  return checked;
+}
+
+/**
+ * A chord on a beat the bar does not have cannot be written in the notation,
+ * so it would be lost on the next read and save. Refuse it instead.
+ */
+function assertFitsMeter(chart: Chart, timeSignature: string, where: string) {
+  const problems = chartMeterProblems(chart, { timeSignature });
+  if (problems.length > 0) {
+    validationError(
+      `${where}: ${problems
+        .slice(0, 3)
+        .map((problem) => problem.message)
+        .join("; ")}.`,
+    );
+  }
+}
 
 function normalizeLines(lines: string[] | undefined, field: string) {
   const list = boundedList(lines ?? [], field, MAX_LINES_PER_SECTION);
@@ -109,11 +217,12 @@ function uniqueSectionId(base: string, taken: Set<string>) {
 
 function normalizeSections(
   sections: SectionInput[],
+  timeSignature: string,
   existingIds: Iterable<string> = [],
 ): NormalizedSection[] {
   const taken = new Set(existingIds);
 
-  return sections.map((section) => {
+  return sections.map((section, index) => {
     const label = requiredText(section.label, "label", MAX_SHORT_TEXT_LENGTH);
 
     let id: string;
@@ -136,23 +245,45 @@ function normalizeSections(
           "description",
           MAX_DESCRIPTION_LENGTH,
         ) ?? null,
-      chordLines: normalizeLines(section.chordLines, "chordLines"),
-      degreeLines: normalizeLines(section.degreeLines, "degreeLines"),
+      chart:
+        normalizeChart(
+          section,
+          timeSignature,
+          `Seksjon ${index + 1} («${label}»)`,
+        ) ?? { version: 1, rows: [] },
       notes: optionalText(section.notes, "notes", MAX_TEXT_LENGTH) ?? null,
     };
   });
 }
 
+/** An arrangement entry, or a bare section id as clients sent before notes. */
+export type ArrangementInput = string | { section: string; note?: string | null };
+
 function normalizeArrangement(
-  arrangement: string[],
+  input: ArrangementInput[],
   sectionIds: Iterable<string>,
   strict: boolean,
-) {
-  boundedList(arrangement, "arrangement", MAX_ARRANGEMENT_LENGTH);
+): ArrangementEntry[] {
+  boundedList(input, "arrangement", MAX_ARRANGEMENT_LENGTH);
+  const arrangement = input.map((item) => {
+    const parsed = arrangementEntrySchema.safeParse(
+      typeof item === "string" ? { section: item } : item,
+    );
+    if (!parsed.success) {
+      validationError(
+        "Hvert element i arrangement må ha en seksjons-id og eventuelt et notat på maks 200 tegn.",
+      );
+    }
+    return parsed.data.note
+      ? { section: parsed.data.section, note: parsed.data.note }
+      : { section: parsed.data.section };
+  });
   if (!strict) return arrangement;
 
   const known = new Set(sectionIds);
-  const unknown = arrangement.filter((id) => !known.has(id));
+  const unknown = arrangement
+    .map((entry) => entry.section)
+    .filter((id) => !known.has(id));
   if (unknown.length > 0) {
     validationError(
       `arrangement viser til seksjoner som ikke finnes: ${[...new Set(unknown)].join(", ")}.`,
@@ -167,8 +298,10 @@ function sectionRows(songId: string, sections: NormalizedSection[], start = 0) {
     songId,
     label: section.label,
     description: section.description,
-    chordLines: section.chordLines,
-    degreeLines: section.degreeLines,
+    chart: section.chart as unknown as Prisma.InputJsonValue,
+    // Emptied: the chart is the section's content from now on.
+    chordLines: [],
+    degreeLines: [],
     notes: section.notes,
     orderIndex: start + index,
   }));
@@ -185,14 +318,39 @@ function normalizeCapo(capo: number | null | undefined) {
   return capo;
 }
 
+export const MIN_TEMPO = 20;
+export const MAX_TEMPO = 400;
+
+function normalizeTempo(tempo: number | null | undefined) {
+  if (tempo === undefined || tempo === null) return tempo;
+  if (!Number.isInteger(tempo) || tempo < MIN_TEMPO || tempo > MAX_TEMPO) {
+    validationError(
+      `tempo må være et heltall fra ${MIN_TEMPO} til ${MAX_TEMPO} (slag i minuttet).`,
+    );
+  }
+  return tempo;
+}
+
+function normalizeTimeSignature(value: string | null | undefined) {
+  if (value === undefined || value === null) return value;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (!isTimeSignature(trimmed)) {
+    validationError("timeSignature må være en taktart som 4/4, 3/4 eller 6/8.");
+  }
+  return trimmed;
+}
+
 export type CreateSongInput = {
   title: string;
   artist?: string | null;
   key?: string | null;
   capo?: number | null;
+  tempo?: number | null;
+  timeSignature?: string | null;
   notes?: string | null;
   sections?: SectionInput[];
-  arrangement?: string[];
+  arrangement?: ArrangementInput[];
   visibility?: Visibility;
   groupId?: string | null;
 };
@@ -214,8 +372,10 @@ export async function createSong(
   options: WriteOptions = {},
 ): Promise<{ id: string }> {
   const title = requiredText(input.title, "Tittel", MAX_TITLE_LENGTH);
+  const timeSignature = normalizeTimeSignature(input.timeSignature) ?? null;
   const sections = normalizeSections(
     boundedList(input.sections ?? [], "sections", MAX_SECTIONS_PER_SONG),
+    meterOf(timeSignature),
   );
   const arrangement = normalizeArrangement(
     input.arrangement ??
@@ -239,6 +399,8 @@ export async function createSong(
         artist: optionalText(input.artist, "Artist", MAX_TITLE_LENGTH) ?? null,
         key: optionalText(input.key, "Toneart", MAX_SHORT_TEXT_LENGTH) ?? null,
         capo: normalizeCapo(input.capo) ?? null,
+        tempo: normalizeTempo(input.tempo) ?? null,
+        timeSignature,
         notes: optionalText(input.notes, "Notater", MAX_TEXT_LENGTH) ?? null,
         arrangement,
         visibility,
@@ -261,7 +423,8 @@ type EditableSong = {
   visibility: string;
   groupId: string | null;
   updatedAt: Date;
-  arrangement: string[];
+  timeSignature: string | null;
+  arrangement: ArrangementEntry[];
   sections: Array<{ id: string }>;
 };
 
@@ -285,7 +448,7 @@ async function withEditableSong<T>(
   const expected = parseExpectedUpdatedAt(expectedUpdatedAt);
 
   return prisma.$transaction(async (tx) => {
-    const song = await tx.song.findFirst({
+    const row = await tx.song.findFirst({
       where: { AND: [{ id: songId }, visibleWhere(context)] },
       select: {
         id: true,
@@ -293,6 +456,7 @@ async function withEditableSong<T>(
         visibility: true,
         groupId: true,
         updatedAt: true,
+        timeSignature: true,
         arrangement: true,
         sections: {
           orderBy: [{ orderIndex: "asc" }, { id: "asc" }],
@@ -301,6 +465,9 @@ async function withEditableSong<T>(
       },
     });
 
+    const song: EditableSong | null = row
+      ? { ...row, arrangement: readArrangement(row.arrangement) }
+      : null;
     if (!song) {
       throw new ApplicationError("NOT_FOUND", "Fant ingen låt med den ID-en.");
     }
@@ -330,8 +497,10 @@ export type UpdateSongInput = {
   artist?: string | null;
   key?: string | null;
   capo?: number | null;
+  tempo?: number | null;
+  timeSignature?: string | null;
   notes?: string | null;
-  arrangement?: string[];
+  arrangement?: ArrangementInput[];
   visibility?: Visibility;
   groupId?: string | null;
   /** Full replacement of the sections. Used by the web editor only. */
@@ -359,21 +528,56 @@ export async function updateSong(
   if (input.capo !== undefined) {
     data.capo = normalizeCapo(input.capo);
   }
+  if (input.tempo !== undefined) {
+    data.tempo = normalizeTempo(input.tempo);
+  }
+  const timeSignature = normalizeTimeSignature(input.timeSignature);
+  if (timeSignature !== undefined) data.timeSignature = timeSignature;
   if (input.notes !== undefined) {
     data.notes = optionalText(input.notes, "Notater", MAX_TEXT_LENGTH);
   }
-  const replacementSections =
-    input.sections !== undefined
-      ? normalizeSections(
-          boundedList(input.sections, "sections", MAX_SECTIONS_PER_SONG),
-        )
-      : undefined;
+  if (input.sections !== undefined) {
+    boundedList(input.sections, "sections", MAX_SECTIONS_PER_SONG);
+  }
 
   await withEditableSong(
     context,
     songId,
     input.expectedUpdatedAt,
     async (tx, song) => {
+      const replacementSections =
+        input.sections !== undefined
+          ? normalizeSections(
+              input.sections,
+              meterOf(
+                timeSignature !== undefined ? timeSignature : song.timeSignature,
+              ),
+            )
+          : undefined;
+      // A new time signature must fit the bars the song keeps, or chords
+      // past the new bar length would be dropped (ADR 0003).
+      if (
+        !replacementSections &&
+        timeSignature !== undefined &&
+        meterOf(timeSignature) !== meterOf(song.timeSignature)
+      ) {
+        const stored = await tx.section.findMany({
+          where: { songId: song.id },
+          orderBy: [{ orderIndex: "asc" }, { id: "asc" }],
+          select: { label: true, chart: true, chordLines: true },
+        });
+        for (const section of stored) {
+          const problems = chartMeterProblems(readSectionChart(section), {
+            timeSignature: meterOf(timeSignature),
+          });
+          if (problems.length > 0) {
+            validationError(
+              `Kan ikke bytte til ${meterOf(timeSignature)}: seksjonen «${section.label}» har takter som ikke passer (${problems[0]!.message}). Rett taktene først, eller gi dem egen taktart.`,
+            );
+          }
+        }
+      }
+
       const sectionIds = replacementSections
         ? replacementSections.map((section) => section.id)
         : song.sections.map((section) =>
@@ -481,7 +685,11 @@ export async function addSongSections(
         MAX_SECTIONS_PER_SONG,
       );
 
-      const sections = normalizeSections(input.sections, existing);
+      const sections = normalizeSections(
+        input.sections,
+        meterOf(song.timeSignature),
+        existing,
+      );
       const position = clampPosition(input.position, existing.length);
 
       await tx.section.createMany({
@@ -503,7 +711,10 @@ export async function addSongSections(
         ? {}
         : {
             arrangement: boundedList(
-              [...song.arrangement, ...result.sectionIds],
+              [
+                ...song.arrangement,
+                ...result.sectionIds.map((section) => ({ section })),
+              ],
               "arrangement",
               MAX_ARRANGEMENT_LENGTH,
             ),
@@ -511,10 +722,10 @@ export async function addSongSections(
   );
 }
 
-export type UpdateSectionInput = {
+export type UpdateSectionInput = SectionBarsInput & {
   label?: string;
   description?: string | null;
-  chordLines?: string[];
+  /** Ignored: degrees are computed from the chords. */
   degreeLines?: string[];
   notes?: string | null;
   /** New 0-based position in the section list. */
@@ -546,12 +757,6 @@ export async function updateSongSection(
       MAX_DESCRIPTION_LENGTH,
     );
   }
-  if (input.chordLines !== undefined) {
-    data.chordLines = normalizeLines(input.chordLines, "chordLines");
-  }
-  if (input.degreeLines !== undefined) {
-    data.degreeLines = normalizeLines(input.degreeLines, "degreeLines");
-  }
   if (input.notes !== undefined) {
     data.notes = optionalText(input.notes, "notes", MAX_TEXT_LENGTH);
   }
@@ -565,6 +770,17 @@ export async function updateSongSection(
       const order = song.sections.map((section) => section.id);
       const index = order.indexOf(storedId);
       if (index === -1) sectionNotFound();
+
+      const chart = normalizeChart(
+        input,
+        meterOf(song.timeSignature),
+        `Seksjonen «${sectionId}»`,
+      );
+      if (chart) {
+        data.chart = chart as unknown as Prisma.InputJsonValue;
+        data.chordLines = [];
+        data.degreeLines = [];
+      }
 
       if (Object.keys(data).length > 0) {
         await tx.section.update({
@@ -606,7 +822,9 @@ export async function deleteSongSection(
     },
     // Every play of the section leaves the arrangement with it, as in the editor.
     (song) => ({
-      arrangement: song.arrangement.filter((id) => id !== sectionId),
+      arrangement: song.arrangement.filter(
+        (entry) => entry.section !== sectionId,
+      ),
     }),
   );
 }
@@ -616,7 +834,7 @@ export async function deleteSong(
   context: ApplicationContext,
   songId: string,
 ): Promise<void> {
-  await prisma.$transaction(async (tx) => {
+  const fileHashes = await prisma.$transaction(async (tx) => {
     const song = await tx.song.findFirst({
       where: { AND: [{ id: songId }, visibleWhere(context)] },
       select: { id: true, userId: true, visibility: true, groupId: true },
@@ -629,8 +847,16 @@ export async function deleteSong(
       throw new ApplicationError("FORBIDDEN", "Bare eieren kan slette låten.");
     }
 
+    const files = await tx.songFile.findMany({
+      where: { songId: song.id },
+      select: { sha256: true },
+    });
     await guardedWrite(() =>
       tx.song.delete({ where: { id: song.id, ...ownerWhere(context) } }),
     );
+    return files.map((file) => file.sha256);
   });
+
+  // The rows went with the song; the files go once nothing else uses them.
+  await deleteUnreferencedBlobs(fileHashes);
 }

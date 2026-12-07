@@ -1,4 +1,7 @@
+import { isTimeSignature } from "@repo/theory";
 import { z } from "zod";
+
+import { arrangementInputSchema, chartSchema } from "./chart";
 
 const optionalNullableString = z.string().trim().optional().nullable();
 
@@ -6,8 +9,11 @@ export const sectionInputSchema = z.object({
   id: z.string().trim().min(1, "Section id is required"),
   label: z.string().trim().min(1, "Section label is required"),
   description: optionalNullableString,
-  chordLines: z.array(z.string()).optional().default([]),
-  degreeLines: z.array(z.string()).optional().default([]),
+  /** The section's bars. Sections without it are read from chordLines. */
+  chart: chartSchema.optional(),
+  /** Legacy: chord lines from before bars (ADR 0003), converted on save. */
+  chordLines: z.array(z.string()).optional(),
+  degreeLines: z.array(z.string()).optional(),
   notes: optionalNullableString,
 });
 
@@ -84,14 +90,26 @@ export const lickUpdateSchema = z.object({
 /** Capo fret, 0–12; null clears it. */
 export const capoSchema = z.number().int().min(0).max(12).nullable();
 
+/** Beats per minute; null clears it. */
+export const tempoSchema = z.number().int().min(20).max(400).nullable();
+
+/** e.g. "4/4" or "6/8"; null means 4/4. */
+export const timeSignatureSchema = z
+  .string()
+  .trim()
+  .refine(isTimeSignature, "Ugyldig taktart, bruk f.eks. 4/4 eller 6/8.")
+  .nullable();
+
 export const songCreateSchema = z.object({
   id: z.string().trim().min(1).optional(),
   title: z.string().trim().min(1, "Title is required"),
   artist: optionalNullableString,
   key: optionalNullableString,
   capo: capoSchema.optional(),
+  tempo: tempoSchema.optional(),
+  timeSignature: timeSignatureSchema.optional(),
   notes: optionalNullableString,
-  arrangement: z.array(z.string()).optional().default([]),
+  arrangement: arrangementInputSchema.optional().default([]),
   sections: z.array(sectionInputSchema).optional().default([]),
   visibility: visibilitySchema.optional().default("private"),
   groupId: z.string().trim().min(1).optional().nullable(),
@@ -102,8 +120,10 @@ export const songUpdateSchema = z.object({
   artist: optionalNullableString,
   key: optionalNullableString,
   capo: capoSchema.optional(),
+  tempo: tempoSchema.optional(),
+  timeSignature: timeSignatureSchema.optional(),
   notes: optionalNullableString,
-  arrangement: z.array(z.string()).optional(),
+  arrangement: arrangementInputSchema.optional(),
   sections: z.array(sectionInputSchema).optional(),
   visibility: visibilitySchema.optional(),
   groupId: z.string().trim().min(1).optional().nullable(),

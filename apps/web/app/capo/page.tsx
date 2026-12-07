@@ -4,6 +4,12 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import {
+  chartChords,
+  chartFromLegacyLines,
+  parseChartText,
+  type Chart,
+} from "@repo/theory";
+import {
   DEFAULT_MAX_CAPO,
   planCapo,
   songChords,
@@ -20,6 +26,13 @@ import {
 } from "./components/CapoChart";
 
 const PASTE_ID = "__paste__";
+
+/** Pasted text in bar notation, or the plain «Fm - B♭m» rows the page took before. */
+function chartFromPaste(text: string): Chart {
+  const parsed = parseChartText(text);
+  if (parsed.ok) return parsed.chart;
+  return chartFromLegacyLines(text.split("\n"));
+}
 
 const CAPO_INTRO =
   "Spill låter i vanskelige tonearter med åpne grep. Akkordene står som i noten; under hver ser du grepet du tar med capo. Be Claude eller ChatGPT om å lese en note med MCP-prompten «capo-fra-note», eller lim inn akkorder selv.";
@@ -90,7 +103,7 @@ function CapoView() {
         {
           id: "paste",
           label: "Akkorder",
-          chordLines: pasted.split("\n"),
+          chart: chartFromPaste(pasted),
         },
       ];
     }
@@ -102,8 +115,11 @@ function CapoView() {
   const plan = useMemo(() => {
     // Score what is played (the arrangement); every shown chord gets a shape.
     const { played, shown } = songChords(
-      sections,
-      isPaste ? [] : song?.arrangement,
+      sections.map((section) => ({
+        id: section.id,
+        chords: chartChords(section.chart),
+      })),
+      isPaste ? [] : song?.arrangement.map((entry) => entry.section),
     );
     return planCapo(played, {
       maxCapo: Math.max(DEFAULT_MAX_CAPO, savedCapo ?? 0),
@@ -229,7 +245,7 @@ function CapoView() {
           value={pasted}
           onChange={(event) => setPasted(event.target.value)}
           rows={4}
-          placeholder={"Fm - B♭m - E♭ - A♭\nD♭ - E♭ - Fm"}
+          placeholder={"| Fm | B♭m | E♭ | A♭ |\n| D♭ | E♭ | Fm | % |"}
           className="w-full rounded-md border border-input bg-card p-3 font-mono text-sm text-foreground"
           aria-label="Akkorder"
         />
@@ -338,6 +354,7 @@ function CapoView() {
             </div>
             <SectionCards
               sections={sections}
+              timeSignature={isPaste ? null : (song?.timeSignature ?? null)}
               shapes={shapesByChord}
               emphasis={emphasis}
             />
@@ -346,7 +363,7 @@ function CapoView() {
                 Rekkefølge:{" "}
                 {song.arrangement
                   .map(
-                    (id) =>
+                    ({ section: id }) =>
                       song.sections.find((section) => section.id === id)?.label ?? id,
                   )
                   .join(" → ")}
@@ -368,7 +385,7 @@ function CapoView() {
       ) : (
         <p className="rounded-xl bg-card/70 p-4 text-sm text-muted-foreground ring-1 ring-border/60">
           {isPaste
-            ? "Lim inn akkordene, én rad per linje, f.eks. «Fm - B♭m - E♭ - A♭»."
+            ? "Lim inn akkordene, én rad per linje, f.eks. «| Fm | B♭m | E♭ | A♭ |» eller «Fm - B♭m - E♭ - A♭»."
             : "Låten har ingen akkorder ennå."}
         </p>
       )}

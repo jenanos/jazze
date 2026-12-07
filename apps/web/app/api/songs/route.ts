@@ -81,6 +81,8 @@ export async function POST(request: Request) {
             artist: parsed.artist,
             key: parsed.key,
             capo: parsed.capo,
+            tempo: parsed.tempo,
+            timeSignature: parsed.timeSignature,
             notes: parsed.notes,
             arrangement: parsed.arrangement,
             sections: parsed.sections,

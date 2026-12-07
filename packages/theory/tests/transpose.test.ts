@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { transposeChord, transposeChordLine, transposeSongSections } from "../src/transpose";
+import { transposeChord, transposeChordLine } from "../src/transpose";
+import { formatChartText, parseChartText, transposeSongSections } from "../src/chart";
 
 describe("transposeChord", () => {
     it("transposes a simple major chord up 2 semitones", () => {
@@ -82,51 +83,41 @@ describe("transposeChordLine", () => {
 });
 
 describe("transposeSongSections", () => {
+    const bars = (line: string) => {
+        const result = parseChartText(line);
+        if (!result.ok) throw new Error("bad test chart");
+        return result.chart;
+    };
+
     it("transposes all sections from F aeolian to G aeolian", () => {
         const sections = [
-            {
-                id: "intro",
-                label: "Intro",
-                chordLines: ["B♭ - Fm"],
-                degreeLines: ["IV - i"],
-            },
-            {
-                id: "verse",
-                label: "Vers",
-                chordLines: ["Fm - B♭", "B♭"],
-                degreeLines: ["i - IV", "IV"],
-            },
+            { id: "intro", label: "Intro", chart: bars("| B♭ | Fm |") },
+            { id: "verse", label: "Vers", chart: bars("|: Fm B♭ | B♭ :|") },
         ];
 
         const result = transposeSongSections(sections, "F aeolian", "G", "aeolian");
 
-        expect(result[0]!.chordLines).toEqual(["C - Gm"]);
-        expect(result[1]!.chordLines).toEqual(["Gm - C", "C"]);
-        // Degree lines should stay the same
-        expect(result[0]!.degreeLines).toEqual(["IV - i"]);
-        expect(result[1]!.degreeLines).toEqual(["i - IV", "IV"]);
+        expect(formatChartText(result[0]!.chart)).toEqual(["| C | Gm |"]);
+        expect(formatChartText(result[1]!.chart)).toEqual(["|: Gm C | C :|"]);
     });
 
     it("returns sections unchanged when old key is invalid", () => {
-        const sections = [{ chordLines: ["Am - G"], degreeLines: [] }];
+        const sections = [{ chart: bars("| Am | G |") }];
         const result = transposeSongSections(sections, "", "C", "ionian");
         expect(result).toBe(sections);
     });
 
     it("returns sections unchanged when tonic doesn't change", () => {
-        const sections = [{ chordLines: ["Am - G"], degreeLines: [] }];
+        const sections = [{ chart: bars("| Am | G |") }];
         const result = transposeSongSections(sections, "C ionian", "C", "aeolian");
         expect(result).toBe(sections);
     });
 
     it("preserves extra section properties", () => {
-        const sections = [
-            { id: "s1", label: "Test", chordLines: ["C"], degreeLines: ["I"], notes: "keep this" },
-        ];
+        const sections = [{ id: "s1", label: "Test", chart: bars("| C |"), notes: "keep this" }];
         const result = transposeSongSections(sections, "C ionian", "D", "ionian");
         expect(result[0]!.id).toBe("s1");
-        expect(result[0]!.label).toBe("Test");
         expect(result[0]!.notes).toBe("keep this");
-        expect(result[0]!.chordLines).toEqual(["D"]);
+        expect(formatChartText(result[0]!.chart)).toEqual(["| D |"]);
     });
 });

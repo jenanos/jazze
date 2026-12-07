@@ -580,16 +580,15 @@ export function chordsFromLines(lines: readonly string[]): string[] {
  * so a section played three times counts three times; it falls back to every
  * section once when there is no (usable) arrangement. `shown` is every chord
  * in the sections, which all need shapes because the chart shows them.
+ * A section's `chords` are in reading order, % already resolved.
  */
 export function songChords(
-  sections: ReadonlyArray<{ id: string; chordLines: readonly string[] }>,
+  sections: ReadonlyArray<{ id: string; chords: readonly string[] }>,
   arrangement: readonly string[] = [],
 ): { played: string[]; shown: string[] } {
   const byId = new Map(sections.map((section) => [section.id, section]));
-  const shown = chordsFromLines(sections.flatMap((s) => s.chordLines));
-  const played = chordsFromLines(
-    arrangement.flatMap((id) => byId.get(id)?.chordLines ?? []),
-  );
+  const shown = sections.flatMap((s) => s.chords);
+  const played = arrangement.flatMap((id) => [...(byId.get(id)?.chords ?? [])]);
   return { played: played.length > 0 ? played : shown, shown };
 }
 
