@@ -140,7 +140,7 @@ export function validateClientMetadata(
     if (!validation.ok) {
       return reject(
         "redirect_uris",
-        "Redirect-URI må bruke HTTPS, eventuelt http mot 127.0.0.1 eller [::1].",
+        "Redirect-URI må bruke HTTPS, eventuelt http mot 127.0.0.1, [::1] eller localhost.",
       );
     }
   }
