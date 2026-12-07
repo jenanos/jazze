@@ -9,14 +9,16 @@ describe("validateRedirectUri", () => {
     );
   });
 
-  it("accepts the RFC 8252 loopback IP literals over http", () => {
+  it("accepts loopback over http: the IP literals and localhost", () => {
     expect(validateRedirectUri("http://127.0.0.1:1234/callback").ok).toBe(true);
     expect(validateRedirectUri("http://[::1]:1234/callback").ok).toBe(true);
+    expect(validateRedirectUri("http://localhost:1234/callback").ok).toBe(true);
+    expect(validateRedirectUri("http://localhost/callback").ok).toBe(true);
   });
 
-  it("rejects localhost, private addresses and other http hosts", () => {
+  it("rejects private addresses and other http hosts", () => {
     for (const value of [
-      "http://localhost:1234/callback",
+      "http://localhost.client.example/callback",
       "http://192.168.1.10/callback",
       "http://10.0.0.1/callback",
       "http://client.example/callback",
@@ -88,6 +90,22 @@ describe("matchRedirectUri", () => {
     );
     expect(
       matchRedirectUri("http://localhost:8080/callback", loopback).ok,
+    ).toBe(false);
+  });
+
+  it("allows any port for a registered localhost URI, as Claude Code uses", () => {
+    const registered = [
+      "http://localhost/callback",
+      "http://127.0.0.1/callback",
+    ];
+    expect(
+      matchRedirectUri("http://localhost:59874/callback", registered),
+    ).toEqual({ ok: true, redirectUri: "http://localhost:59874/callback" });
+    expect(
+      matchRedirectUri("http://127.0.0.1:59874/callback", registered).ok,
+    ).toBe(true);
+    expect(
+      matchRedirectUri("http://localhost:59874/other", registered).ok,
     ).toBe(false);
   });
 

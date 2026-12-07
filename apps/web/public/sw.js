@@ -103,13 +103,21 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Data, auth and MCP always go straight to the network.
-  if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/oauth/")) {
+  // Every navigation, including /api/ and /oauth/, is answered here. With
+  // navigation preload on, the browser has already sent the request before
+  // this handler runs; returning without respondWith throws that response
+  // away and sends the request a second time. For the sign-in link
+  // (/api/auth/callback/…) the first request spent the token and set the
+  // session cookie, and the second landed on Auth.js's "Verification" error
+  // page. The preload response comes straight from the server and is never
+  // cached.
+  if (request.mode === "navigate") {
+    event.respondWith(networkFirstNavigation(event));
     return;
   }
 
-  if (request.mode === "navigate") {
-    event.respondWith(networkFirstNavigation(event));
+  // Data, auth and MCP always go straight to the network.
+  if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/oauth/")) {
     return;
   }
 

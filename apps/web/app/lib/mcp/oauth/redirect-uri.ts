@@ -1,11 +1,12 @@
 /**
  * Redirect-URI rules for the MCP authorization server.
  *
- * Registration accepts HTTPS URIs and the narrow RFC 8252 loopback exception:
- * `http` with the IP literals `127.0.0.1` or `[::1]`. `localhost` is rejected
- * because it can resolve to an address the user does not control, and because
- * the MCP specification's own security notes call loopback impersonation out
- * as a risk.
+ * Registration accepts HTTPS URIs and the RFC 8252 loopback exception: `http`
+ * with `127.0.0.1`, `[::1]` or `localhost`. RFC 8252 prefers the IP literals,
+ * but the MCP authorization spec allows "localhost URLs", and Claude Code's
+ * client metadata document lists and uses `http://localhost/callback`, so
+ * rejecting it locks that client out. Browsers resolve `localhost` to
+ * loopback, and PKCE protects the code if anything else answers.
  *
  * Matching is exact on scheme, host, path and query. Only the port may differ,
  * and only for loopback URIs, because native clients bind an arbitrary free
@@ -22,7 +23,7 @@ export type RedirectUriRejection =
 
 export const MAX_REDIRECT_URI_LENGTH = 2048;
 
-const LOOPBACK_HOSTNAMES = new Set(["127.0.0.1", "[::1]"]);
+const LOOPBACK_HOSTNAMES = new Set(["127.0.0.1", "[::1]", "localhost"]);
 
 function parse(value: string): URL | null {
   try {

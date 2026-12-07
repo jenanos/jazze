@@ -142,11 +142,25 @@ describe("validateClientMetadata", () => {
   it("rejects redirect URIs that break the scheme rules", () => {
     const result = validateClientMetadata({
       ...validDocument,
-      redirect_uris: ["http://localhost:8080/callback"],
+      redirect_uris: ["http://192.168.1.10:8080/callback"],
     });
 
     expect(result.ok).toBe(false);
     expect(!result.ok && result.rejection.field).toBe("redirect_uris");
+  });
+
+  it("accepts Claude Code's metadata document, which lists localhost", () => {
+    const result = validateClientMetadata({
+      client_id: "https://claude.ai/oauth/claude-code-client-metadata",
+      client_name: "Claude Code",
+      client_uri: "https://claude.ai",
+      redirect_uris: ["http://localhost/callback", "http://127.0.0.1/callback"],
+      grant_types: ["authorization_code", "refresh_token"],
+      response_types: ["code"],
+      token_endpoint_auth_method: "none",
+    });
+
+    expect(result.ok).toBe(true);
   });
 
   it("enforces list and length limits", () => {
